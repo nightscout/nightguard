@@ -957,3 +957,7 @@
 "Report daily legend" = "蓝色：血糖/大剂量/实际基础率；青色：配置基础率；紫色：目标；橙色：碳水；红点：指尖血糖。\n▼ 微量大剂量；S 更换传感器；K 更换导管；R 更换储药器；[ ] 60 分钟内合计。绿色：报告目标范围。";
 
 "Name" = "姓名";
+
+/* Offer code redemption */
+"Redeem Offer Code" = "兑换优惠代码";
+"Unable to Open Offer Code Redemption" = "无法打开优惠代码兑换窗口";

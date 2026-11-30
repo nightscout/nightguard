@@ -889,3 +889,7 @@
 "Report daily legend" = "Blue: glucose/bolus/delivered basal; teal: profile basal; purple: target; orange: carbs; red dots: meter.\n▼ Microbolus; S sensor change; K cannula change; R reservoir change; [ ] sum within 60 min. Green: report target range.";
 
 "Name" = "Name";
+
+/* Offer code redemption */
+"Redeem Offer Code" = "Redeem Offer Code";
+"Unable to Open Offer Code Redemption" = "Unable to Open Offer Code Redemption";

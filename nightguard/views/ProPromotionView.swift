@@ -3,12 +3,15 @@
 //  nightguard
 //
 
+import StoreKit
 import SwiftUI
 
 struct ProPromotionView: View {
     @Environment(\.presentationMode) var presentationMode
     @ObservedObject var purchaseManager = PurchaseManager.shared
     @State private var selectedPromotion: PromotionFocus
+    @State private var showingOfferCodeRedemption = false
+    @State private var showingOfferCodeError = false
     private let initialPromotion: PromotionFocus
     private let showsRemindLater: Bool
     
@@ -159,6 +162,11 @@ struct ProPromotionView: View {
                             }
                         )
                     }
+                    if #available(iOS 16.0, *) {
+                        Button("Redeem Offer Code") {
+                            showingOfferCodeRedemption = true
+                        }
+                    }
                 }
                 .padding()
                 .background(Color(UIColor.secondarySystemBackground))
@@ -178,6 +186,15 @@ struct ProPromotionView: View {
                 }
             }
         }
+        .offerCodeRedemptionIfAvailable(isPresented: $showingOfferCodeRedemption) { result in
+            // The payment queue observer validates and finishes redeemed purchases.
+            guard case .failure(let error) = result else { return }
+            if case .userCancelled? = error as? StoreKitError { return }
+            showingOfferCodeError = true
+        }
+        .alert("Unable to Open Offer Code Redemption", isPresented: $showingOfferCodeError) {
+            Button("OK", role: .cancel) {}
+        }
         .accentColor(.nightguardAccent)
         .onAppear {
             selectedPromotion = initialPromotion
@@ -196,6 +213,20 @@ struct ProPromotionView: View {
         }
 
         return NSLocalizedString("When upgrading from Pro to Max, Apple automatically accounts for your remaining Pro subscription time in the purchase dialog.", comment: "Max upgrade proration footnote")
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func offerCodeRedemptionIfAvailable(
+        isPresented: Binding<Bool>,
+        onCompletion: @escaping @MainActor (Result<Void, Error>) -> Void
+    ) -> some View {
+        if #available(iOS 16.0, *) {
+            offerCodeRedemption(isPresented: isPresented, onCompletion: onCompletion)
+        } else {
+            self
+        }
     }
 }
 

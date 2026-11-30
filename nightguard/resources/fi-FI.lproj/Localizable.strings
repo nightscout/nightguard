@@ -932,3 +932,7 @@
 "Report daily legend" = "Sininen: glukoosi/bolus/annosteltu basaali; turkoosi: profiilin basaali; violetti: tavoite; oranssi: HH; punainen: verimittaus.\n▼ Mikrobolus; S sensorinvaihto; K kanyylinvaihto; R säiliönvaihto; [ ] summa 60 minuutin sisällä. Vihreä: tavoitealue.";
 
 "Name" = "Nimi";
+
+/* Offer code redemption */
+"Redeem Offer Code" = "Lunasta tarjouskoodi";
+"Unable to Open Offer Code Redemption" = "Tarjouskoodin lunastusikkunaa ei voitu avata";

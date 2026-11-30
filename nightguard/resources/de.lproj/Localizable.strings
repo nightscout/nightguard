@@ -912,3 +912,7 @@ Damit diese funktionieren, müssen Nightguard Widgets auf dem Lock-Screen platzi
 "Report daily legend" = "Blau: Glukose/Bolus/abgegebenes Basal; Türkis: Profilbasal; Violett: Zielwert; Orange: KH; rote Punkte: blutige Messung.\n▼ Mikrobolus; S Sensorwechsel; K Katheterwechsel; R Ampullenwechsel; [ ] Summe innerhalb 60 min. Grün: Report-Zielbereich.";
 
 "Name" = "Name";
+
+/* Offer code redemption */
+"Redeem Offer Code" = "Angebotscode einlösen";
+"Unable to Open Offer Code Redemption" = "Der Dialog zum Einlösen des Angebotscodes konnte nicht geöffnet werden";
