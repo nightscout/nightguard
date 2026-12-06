@@ -936,3 +936,6 @@
 /* Offer code redemption */
 "Redeem Offer Code" = "Lunasta tarjouskoodi";
 "Unable to Open Offer Code Redemption" = "Tarjouskoodin lunastusikkunaa ei voitu avata";
+
+/* CarPlay glucose chart time window */
+"Last hour" = "Viimeinen tunti";

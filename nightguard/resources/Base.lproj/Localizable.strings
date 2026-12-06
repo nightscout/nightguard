@@ -893,3 +893,6 @@
 /* Offer code redemption */
 "Redeem Offer Code" = "Redeem Offer Code";
 "Unable to Open Offer Code Redemption" = "Unable to Open Offer Code Redemption";
+
+/* CarPlay glucose chart time window */
+"Last hour" = "Last hour";

@@ -13,21 +13,14 @@ import ActivityKit
 @available(iOS 16.1, *)
 struct NightguardLiveActivity: Widget {
     var body: some WidgetConfiguration {
-        ActivityConfiguration(for: NightguardActivityAttributes.self) { context in
-            // Prefer the familiar side-by-side layout. Measure the complete
-            // readout so long values cannot steal the chart's minimum width.
-            ViewThatFits(in: .horizontal) {
-                lockScreenRow(for: context.state, compact: false)
-                lockScreenRow(for: context.state, compact: true)
-                VStack(alignment: .leading, spacing: 6) {
-                    lockScreenReadout(for: context.state, compact: true)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    lockScreenChart(for: context.state, height: 54)
+        let configuration = ActivityConfiguration(for: NightguardActivityAttributes.self) { context in
+            if #available(iOS 18.0, *) {
+                NightguardActivityFamilyView(state: context.state) {
+                    lockScreenContent(for: context.state)
                 }
+            } else {
+                lockScreenContent(for: context.state)
             }
-            .padding()
-            .activityBackgroundTint(nil)
 
         } dynamicIsland: { context in
             DynamicIsland {
@@ -100,6 +93,28 @@ struct NightguardLiveActivity: Widget {
             .widgetURL(URL(string: "nightguard://open"))
             .keylineTint(Color(red: context.state.sgvColorRed, green: context.state.sgvColorGreen, blue: context.state.sgvColorBlue))
         }
+        if #available(iOS 18.0, *) {
+            return configuration.supplementalActivityFamilies([.small])
+        } else {
+            return configuration
+        }
+    }
+
+    private func lockScreenContent(for state: NightguardActivityAttributes.ContentState) -> some View {
+        // Prefer the familiar side-by-side layout. Measure the complete
+        // readout so long values cannot steal the chart's minimum width.
+        ViewThatFits(in: .horizontal) {
+            lockScreenRow(for: state, compact: false)
+            lockScreenRow(for: state, compact: true)
+            VStack(alignment: .leading, spacing: 6) {
+                lockScreenReadout(for: state, compact: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                lockScreenChart(for: state, height: 54)
+            }
+        }
+        .padding()
+        .activityBackgroundTint(nil)
     }
 
     private func lockScreenRow(for state: NightguardActivityAttributes.ContentState, compact: Bool) -> some View {
@@ -190,8 +205,64 @@ struct NightguardLiveActivity: Widget {
     }
 }
 
+@available(iOS 18.0, *)
+private struct NightguardActivityFamilyView<LockScreenContent: View>: View {
+    @Environment(\.activityFamily) private var activityFamily
+    @Environment(\.locale) private var locale
+    let state: NightguardActivityAttributes.ContentState
+    @ViewBuilder let lockScreenContent: () -> LockScreenContent
+
+    var body: some View {
+        if activityFamily == .small {
+            let color = Color(red: state.sgvColorRed, green: state.sgvColorGreen, blue: state.sgvColorBlue)
+            let units = state.unitsRawValue.flatMap(Units.init(rawValue:))
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.sgv.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? "."))
+                        .font(.title2.bold())
+                        .foregroundStyle(color)
+                    if let units {
+                        Text(units.description)
+                            .font(.caption2)
+                    }
+                    Text(verbatim: "\(state.trendArrow) \(state.delta.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? "."))")
+                        .font(.caption.weight(.semibold))
+                    Text(state.date, style: .time)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .monospacedDigit()
+                .layoutPriority(1)
+
+                if !state.glucoseSamples.isEmpty {
+                    GlucoseSparkline(
+                        samples: state.glucoseSamples,
+                        lowerTarget: state.lowerTarget,
+                        upperTarget: state.upperTarget,
+                        lineColor: color,
+                        displayUnits: units ?? UserDefaultsRepository.units.value,
+                        compact: true
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 72)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .activityBackgroundTint(nil)
+        } else {
+            lockScreenContent()
+        }
+    }
+}
+
 @available(iOS 16.1, *)
 private struct GlucoseSparkline: View {
+    @Environment(\.locale) private var locale
     private let displayedDuration: TimeInterval = 60 * 60 * 1000
     private let maximumContinuousGap: TimeInterval = 15 * 60 * 1000
 
@@ -199,20 +270,26 @@ private struct GlucoseSparkline: View {
     let lowerTarget: Double
     let upperTarget: Double
     let lineColor: Color
+    var displayUnits: Units? = nil
+    var compact = false
 
     var body: some View {
         GeometryReader { geometry in
-            let yAxisWidth: CGFloat = 24
+            let yAxisWidth: CGFloat = compact && displayUnits == .mgdl ? 19 : 24
+            let axisSpacing: CGFloat = compact ? 2 : 4
+            let pointSize: CGFloat = compact ? 3.5 : 6
             let plotRect = CGRect(
-                x: yAxisWidth + 4,
+                x: yAxisWidth + axisSpacing,
                 y: 6,
-                width: max(geometry.size.width - yAxisWidth - 7, 1),
+                width: max(geometry.size.width - yAxisWidth - axisSpacing - 3, 1),
                 height: max(geometry.size.height - 12, 1)
             )
 
             ZStack {
-                targetBandPath(in: plotRect)
-                    .fill(Color.primary.opacity(0.08))
+                if !compact {
+                    targetBandPath(in: plotRect)
+                        .fill(Color.primary.opacity(0.08))
+                }
 
                 glucosePath(in: plotRect)
                     .stroke(
@@ -224,7 +301,7 @@ private struct GlucoseSparkline: View {
                     let sample = orderedSamples[index]
                     Circle()
                         .fill(lineColor)
-                        .frame(width: 6, height: 6)
+                        .frame(width: pointSize, height: pointSize)
                         .position(point(for: sample, in: plotRect))
                 }
 
@@ -305,7 +382,11 @@ private struct GlucoseSparkline: View {
     }
 
     private func axisLabel(for value: Double) -> String {
-        String(Int(value.rounded()))
+        if let displayUnits {
+            return UnitsConverter.mgdlToDisplayUnits(String(value), units: displayUnits)
+                .replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
+        }
+        return String(Int(value.rounded()))
     }
 
     private func glucosePath(in rect: CGRect) -> Path {

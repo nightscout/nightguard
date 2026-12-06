@@ -961,3 +961,6 @@
 /* Offer code redemption */
 "Redeem Offer Code" = "兑换优惠代码";
 "Unable to Open Offer Code Redemption" = "无法打开优惠代码兑换窗口";
+
+/* CarPlay glucose chart time window */
+"Last hour" = "过去一小时";

@@ -16,19 +16,12 @@ class UnitsConverter {
     
     // Converts the internally mg/dL to mmol if thats the defined
     // Unit to be used.
-    static func mgdlToDisplayUnits(_ value : String) -> String {
-        
+    static func mgdlToDisplayUnits(_ value: String, units: Units? = nil) -> String {
         if value == "---" {
             return value
         }
-        
-        // if the UI is locked, looks like we are not allowed to access the userdefaults
-        // so do this on main Thread only:
-        var units = Units.mmol
-        //dispatchOnMain {
-        units = Units.fromAny(AppGroupPreferences.defaults?.value(forKey: "units") ?? Units.mmol.rawValue) ?? Units.mmol
-        //}
-       
+
+        let units = units ?? Units.fromAny(AppGroupPreferences.defaults?.value(forKey: "units") ?? Units.mmol.rawValue) ?? .mmol
         if units == Units.mgdl {
             // nothing to do here - just remove decimals
             if value.contains(".") {
@@ -67,9 +60,9 @@ class UnitsConverter {
         return toRoundedMmol(value)
     }
     
-    static func mgdlToDisplayUnitsWithSign(_ value : String) -> String {
+    static func mgdlToDisplayUnitsWithSign(_ value: String, units: Units? = nil) -> String {
         
-        let valueInDisplayUnits = mgdlToDisplayUnits(value)
+        let valueInDisplayUnits = mgdlToDisplayUnits(value, units: units)
         if valueInDisplayUnits == "---" {
             return valueInDisplayUnits
         }

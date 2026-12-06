@@ -30,6 +30,7 @@ struct NightguardActivityAttributes: ActivityAttributes {
         var glucoseSamples: [GlucoseSample]
         var lowerTarget: Double
         var upperTarget: Double
+        var unitsRawValue: String?
 
         init(
             sgv: String,
@@ -44,7 +45,8 @@ struct NightguardActivityAttributes: ActivityAttributes {
             cob: String,
             glucoseSamples: [GlucoseSample] = [],
             lowerTarget: Double = 80,
-            upperTarget: Double = 180
+            upperTarget: Double = 180,
+            unitsRawValue: String? = nil
         ) {
             self.sgv = sgv
             self.delta = delta
@@ -59,6 +61,7 @@ struct NightguardActivityAttributes: ActivityAttributes {
             self.glucoseSamples = glucoseSamples
             self.lowerTarget = lowerTarget
             self.upperTarget = upperTarget
+            self.unitsRawValue = unitsRawValue
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -75,6 +78,7 @@ struct NightguardActivityAttributes: ActivityAttributes {
             case glucoseSamples
             case lowerTarget
             case upperTarget
+            case unitsRawValue
         }
 
         init(from decoder: Decoder) throws {
@@ -92,6 +96,7 @@ struct NightguardActivityAttributes: ActivityAttributes {
             glucoseSamples = try container.decodeIfPresent([GlucoseSample].self, forKey: .glucoseSamples) ?? []
             lowerTarget = try container.decodeIfPresent(Double.self, forKey: .lowerTarget) ?? 80
             upperTarget = try container.decodeIfPresent(Double.self, forKey: .upperTarget) ?? 180
+            unitsRawValue = try container.decodeIfPresent(String.self, forKey: .unitsRawValue)
         }
     }
 

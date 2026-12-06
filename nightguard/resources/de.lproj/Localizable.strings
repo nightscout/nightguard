@@ -916,3 +916,6 @@ Damit diese funktionieren, müssen Nightguard Widgets auf dem Lock-Screen platzi
 /* Offer code redemption */
 "Redeem Offer Code" = "Angebotscode einlösen";
 "Unable to Open Offer Code Redemption" = "Der Dialog zum Einlösen des Angebotscodes konnte nicht geöffnet werden";
+
+/* CarPlay glucose chart time window */
+"Last hour" = "Letzte Stunde";

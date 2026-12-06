@@ -53,6 +53,7 @@ class LiveActivityManager {
         let snapshot = NightguardDisplaySnapshot.make(from: nightscoutData, previousValues: historyValues)
         let contentState = makeContentState(
             from: snapshot,
+            rawGlucose: nightscoutData.sgv,
             historyValues: NightguardDisplaySnapshot.makeLiveActivityHistory(
                 from: historyValues,
                 including: nightscoutData
@@ -108,6 +109,7 @@ class LiveActivityManager {
         let snapshot = NightguardDisplaySnapshot.make(from: nightscoutData, previousValues: historyValues)
         let contentState = makeContentState(
             from: snapshot,
+            rawGlucose: nightscoutData.sgv,
             historyValues: NightguardDisplaySnapshot.makeLiveActivityHistory(
                 from: historyValues,
                 including: nightscoutData
@@ -153,6 +155,7 @@ class LiveActivityManager {
         guard #available(iOS 16.2, *) else { return }
         let contentState = makeContentState(
             from: snapshot,
+            rawGlucose: nightscoutData.sgv,
             historyValues: NightguardDisplaySnapshot.makeLiveActivityHistory(
                 from: historyValues,
                 including: nightscoutData
@@ -289,11 +292,13 @@ class LiveActivityManager {
     @available(iOS 16.1, *)
     private func makeContentState(
         from snapshot: NightguardDisplaySnapshot,
+        rawGlucose: String,
         historyValues: [BloodSugar]
     ) -> NightguardActivityAttributes.ContentState {
-        NightguardActivityAttributes.ContentState(
-            sgv: snapshot.sgv,
-            delta: snapshot.bgdeltaString,
+        let units = UserDefaultsRepository.units.value
+        return NightguardActivityAttributes.ContentState(
+            sgv: UnitsConverter.mgdlToDisplayUnits(rawGlucose, units: units),
+            delta: UnitsConverter.mgdlToDisplayUnitsWithSign(String(snapshot.bgdelta), units: units),
             trendArrow: snapshot.bgdeltaArrow,
             date: snapshot.date,
             bgDelta: snapshot.bgdelta,
@@ -309,7 +314,8 @@ class LiveActivityManager {
                 )
             },
             lowerTarget: Double(UserDefaultsRepository.lowerBound.value),
-            upperTarget: Double(UserDefaultsRepository.upperBound.value)
+            upperTarget: Double(UserDefaultsRepository.upperBound.value),
+            unitsRawValue: units.rawValue
         )
     }
     #endif
