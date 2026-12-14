@@ -74,14 +74,27 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         let arrow = nightscoutData.bgdeltaArrow
         let delta = UnitsConverter.mgdlToDisplayUnitsWithSign(String(nightscoutData.bgdelta), units: units)
             .replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".")
-        let trend = "\(arrow)  \(delta) \(units)"
-        var detail = trend
+        var detail = "\(arrow) \(delta)"
         if nightscoutData.time.doubleValue > 0 {
             let readingDate = Date(timeIntervalSince1970: nightscoutData.time.doubleValue / 1000)
-            detail += "  ·  \(readingDate.formatted(date: .omitted, time: .shortened))"
+            detail += " · \(readingDate.formatted(date: .omitted, time: .shortened))"
         }
-        let bgItem = CPListItem(text: "\(bgValue) \(units)", detailText: detail)
-        bgItem.setAccessoryImage(makeHistoryImage(currentData: nightscoutData, units: units))
+        let reading = "\(bgValue) \(units)"
+        let readingItem = CPListItem(text: reading, detailText: detail)
+        var items: [CPListTemplateItem] = [readingItem]
+        if #available(iOS 26.0, *) {
+            let images = historyImages(currentData: nightscoutData, units: units,
+                                       size: CPListImageRowItemRowElement.maximumImageSize, count: 3)
+            if !images.isEmpty {
+                let elements = images.map { CPListImageRowItemRowElement(image: $0, title: nil, subtitle: nil) }
+                items.append(CPListImageRowItem(text: nil, elements: elements, allowsMultipleLines: false))
+            }
+        } else {
+            let height = CPListItem.maximumImageSize.height
+            let size = CGSize(width: height * 2.25, height: height)
+            readingItem.setAccessoryImage(historyImages(currentData: nightscoutData, units: units,
+                                                        size: size, count: 1).first)
+        }
 
         let remainingMinutes = AlarmRule.getRemainingSnoozeMinutes()
         let snoozeItem = CPListItem(
@@ -103,11 +116,12 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             completion()
         }
 
-        let section = CPListSection(items: [bgItem, snoozeItem])
+        items.append(snoozeItem)
+        let section = CPListSection(items: items)
         return CPListTemplate(title: "Nightguard", sections: [section])
     }
 
-    private func makeHistoryImage(currentData: NightscoutData, units: Units) -> UIImage? {
+    private func historyImages(currentData: NightscoutData, units: Units, size: CGSize, count: Int) -> [UIImage] {
         let cache = NightscoutCacheService.singleton
         let now = Date().timeIntervalSince1970 * 1000
         let duration = NightguardDisplaySnapshot.liveActivityHistoryDuration * 1000
@@ -126,28 +140,32 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         guard let minimum = samples.map(\.value).min(),
               let maximum = samples.map(\.value).max(),
               samples.first?.timestamp != samples.last?.timestamp else {
-            return nil
+            return []
         }
 
-        let accessorySize = CPListItem.maximumImageSize
-        // CarPlay scales wide accessory images to fit the trailing slot.
-        let size = CGSize(width: accessorySize.width * 2.25, height: accessorySize.height)
+        let tiled = count > 1
+        let scale = size.height / (tiled ? 72 : 48)
+        let padding = 2 * scale
         let traits = interfaceController?.carTraitCollection ?? UITraitCollection()
-        let font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 10 * scale, weight: .medium)
         let labelStyle: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: UIColor.label.resolvedColor(with: traits)
         ]
         let bounds = minimum == maximum ? [minimum] : [maximum, minimum]
-        let labels = bounds.map {
-            UnitsConverter.mgdlToDisplayUnits(String($0), units: units)
-                .replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".") as NSString
+        func displayValue(_ value: Float) -> String {
+            UnitsConverter.mgdlToDisplayUnits(String(value), units: units)
+                .replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".")
         }
+        let labels = bounds.map { displayValue($0) as NSString }
         let labelWidth = labels.map { $0.size(withAttributes: labelStyle).width }.max() ?? 0
-        let plot = CGRect(origin: .zero, size: size).inset(by: UIEdgeInsets(
-            top: 2, left: labelWidth + 6, bottom: 2, right: 2
-        ))
-        guard plot.width > 0, plot.height > 0 else { return nil }
+        // Clip a single continuous plot into equal time windows, including lines
+        // crossing a boundary. Keep labels outside the curve on square tiles.
+        let margin = tiled ? font.lineHeight + padding : padding
+        let plot = CGRect(x: tiled ? 0 : labelWidth + 3 * padding, y: margin,
+                          width: tiled ? size.width : size.width - labelWidth - 4 * padding,
+                          height: size.height - 2 * margin)
+        guard plot.width > 0, plot.height > 0 else { return [] }
 
         let lower = minimum == maximum ? minimum - 1 : minimum
         let upper = minimum == maximum ? maximum + 1 : maximum
@@ -159,37 +177,75 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         let format = UIGraphicsImageRendererFormat()
         format.scale = max(1, interfaceController?.carTraitCollection.displayScale ?? 1)
         format.opaque = false
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let cg = context.cgContext
-            for (bound, label) in zip(bounds, labels) {
-                let x = labelWidth - label.size(withAttributes: labelStyle).width
-                let centeredY = yPosition(bound) - font.lineHeight / 2
-                let y = min(max(centeredY, 0), max(0, size.height - font.lineHeight))
-                label.draw(at: CGPoint(x: x, y: y), withAttributes: labelStyle)
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let interval = duration / Double(count)
+        return (0..<count).map { index in
+            let windowStart = start + Double(index) * interval
+            let time = Date(timeIntervalSince1970: windowStart / 1000).formatted(date: .omitted, time: .shortened)
+            let windowEnd = start + Double(index + 1) * interval
+            let values = samples.filter {
+                $0.timestamp >= windowStart && (index == count - 1 || $0.timestamp < windowEnd)
+            }.map(\.value)
+            let rangeText: String
+            if let low = values.min(), let high = values.max() {
+                let from = displayValue(low)
+                let to = displayValue(high)
+                rangeText = from == to ? from : "\(from)–\(to)"
+            } else {
+                rangeText = "—"
             }
-
-            cg.setStrokeColor(color.cgColor)
-            cg.setFillColor(color.cgColor)
-            cg.setLineWidth(1.5)
-            cg.setLineCap(.round)
-            var previous: (point: CGPoint, timestamp: Double)?
-            for sample in samples {
-                let point = CGPoint(
-                    x: plot.minX + plot.width * (sample.timestamp - start) / duration,
-                    y: yPosition(sample.value)
-                )
-                if let previous, sample.timestamp - previous.timestamp < 16 * 60 * 1000 {
-                    cg.move(to: previous.point)
-                    cg.addLine(to: point)
-                    cg.strokePath()
+            let image = renderer.image { context in
+                let cg = context.cgContext
+                if tiled {
+                    let range = rangeText as NSString
+                    let width = range.size(withAttributes: labelStyle).width
+                    range.draw(at: CGPoint(x: (size.width - width) / 2, y: 0), withAttributes: labelStyle)
+                    let caption = time as NSString
+                    let x = (size.width - caption.size(withAttributes: labelStyle).width) / 2
+                    caption.draw(at: CGPoint(x: x, y: size.height - font.lineHeight), withAttributes: labelStyle)
+                    cg.setStrokeColor(UIColor.label.resolvedColor(with: traits).withAlphaComponent(0.25).cgColor)
+                    cg.setLineWidth(scale / 2)
+                    for bound in bounds {
+                        let y = yPosition(bound)
+                        cg.move(to: CGPoint(x: 0, y: y))
+                        cg.addLine(to: CGPoint(x: size.width, y: y))
+                        cg.strokePath()
+                    }
                 }
-                cg.fillEllipse(in: CGRect(x: point.x - 1.5, y: point.y - 1.5, width: 3, height: 3))
-                previous = (point, sample.timestamp)
-            }
-        }
+                if !tiled {
+                    for (bound, label) in zip(bounds, labels) {
+                        let x = padding + labelWidth - label.size(withAttributes: labelStyle).width
+                        let centeredY = yPosition(bound) - font.lineHeight / 2
+                        let y = min(max(centeredY, 0), size.height - font.lineHeight)
+                        label.draw(at: CGPoint(x: x, y: y), withAttributes: labelStyle)
+                    }
+                }
 
-        image.accessibilityLabel = NSLocalizedString("Last hour", comment: "CarPlay glucose chart time window")
-        return image.withRenderingMode(.alwaysOriginal)
+                cg.setStrokeColor(color.cgColor)
+                cg.setFillColor(color.cgColor)
+                let radius = 1.5 * scale
+                cg.setLineWidth(radius)
+                cg.setLineCap(.round)
+                var previous: (point: CGPoint, timestamp: Double)?
+                for sample in samples {
+                    let point = CGPoint(
+                        x: plot.minX + plot.width * (sample.timestamp - windowStart) / interval,
+                        y: yPosition(sample.value)
+                    )
+                    if let previous, sample.timestamp - previous.timestamp < 16 * 60 * 1000 {
+                        cg.move(to: previous.point)
+                        cg.addLine(to: point)
+                        cg.strokePath()
+                    }
+                    cg.fillEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+                    previous = (point, sample.timestamp)
+                }
+            }
+
+            let result = image.withRenderingMode(.alwaysOriginal)
+            result.accessibilityLabel = tiled ? "\(time), \(rangeText)" : NSLocalizedString("Last hour", comment: "CarPlay glucose chart time window")
+            return result
+        }
     }
 
     private func createProRequiredTemplate() -> CPListTemplate {
