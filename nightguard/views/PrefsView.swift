@@ -29,6 +29,7 @@ struct PrefsView: View {
     @State private var showReloadTodayAlert = false
     @State private var urlErrorMessage = ""
     @State private var isValidatingURL = false
+    @State private var showNews = false
     @State private var showAppTour = false
     @State private var promotionFocus: PromotionFocus?
     @State private var lastSavedNightscoutURL = UserDefaultsRepository.baseUri.value
@@ -112,6 +113,14 @@ struct PrefsView: View {
                     }
                 }
 
+                Section {
+                    Button {
+                        showNews = true
+                    } label: {
+                        Label("News", systemImage: "newspaper")
+                    }
+                }
+
                 Section(header: Text(NSLocalizedString("Legal", comment: "Legal section header"))) {
                     Link(NSLocalizedString("Terms of Use (EULA)", comment: "Link to Terms of Use"), destination: URL(string: "https://sportmeo.com/de/bedingungen")!)
                     Link(NSLocalizedString("Privacy Policy", comment: "Link to Privacy Policy"), destination: URL(string: "https://sportmeo.com/de/bedingungen#nutzungsbedingungen")!)
@@ -139,6 +148,7 @@ struct PrefsView: View {
                 }
             }
             .accentColor(Color.nightguardAccent)
+            .modifier(NewsAlert(isPresented: $showNews))
             .navigationTitle("Preferences")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
@@ -333,4 +343,37 @@ struct PrefsView: View {
 
 #Preview {
     PrefsView()
+}
+
+struct NewsAlert: ViewModifier {
+    private static let currentEdition = "christmas-2026"
+    private static let confirmationKey = "confirmedNewsEdition"
+
+    static var hasUnreadNews: Bool {
+        UserDefaults.standard.string(forKey: confirmationKey) != currentEdition
+    }
+
+    @Binding var isPresented: Bool
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content.alert("News", isPresented: $isPresented) {
+            Button("News.Christmas2026.RedeemPro") {
+                openURL(redemptionURL(code: "XMASPRO26"))
+            }
+            Button("News.Christmas2026.RedeemMax") {
+                openURL(redemptionURL(code: "XMASMAX26"))
+            }
+            Button("News.Confirm") {
+                UserDefaults.standard.set(Self.currentEdition, forKey: Self.confirmationKey)
+            }
+            Button("News.CloseForNow", role: .cancel) {}
+        } message: {
+            Text("News.Christmas2026.Message")
+        }
+    }
+
+    private func redemptionURL(code: String) -> URL {
+        URL(string: "https://apps.apple.com/redeem?ctx=offercodes&id=1116430352&code=\(code)")!
+    }
 }

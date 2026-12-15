@@ -24,6 +24,12 @@ struct RootTabView: View {
 
     @State private var selectedTab: TabIdentifier
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var didStart = false
+    @State private var startupCompleted = false
+    @State private var wasInBackground = false
+    @State private var showNewsAfterTour = false
+    @State private var showNews = false
     @State private var showAppTour = false
     @State private var showGlobalProPromotion = false
     @ObservedObject private var purchaseManager = PurchaseManager.shared
@@ -246,23 +252,38 @@ struct RootTabView: View {
         }
         .accentColor(.white)
         .onAppear {
-            checkAndShowDisclaimerAndThen {
+            guard !didStart else { return }
+            didStart = true
+            checkAndShowDisclaimerAndThen { versionNoticePresented in
                 let appTourSeen = UserDefaultsRepository.appTourSeen.value
-                let baseUri = UserDefaultsRepository.baseUri.value
-                
-                if !appTourSeen {
-                    startTourOnConfiguration = false
+                let needsConfiguration = UserDefaultsRepository.baseUri.value.isEmpty
+
+                if !appTourSeen || needsConfiguration {
+                    showNewsAfterTour = !versionNoticePresented
+                    startTourOnConfiguration = appTourSeen
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         showAppTour = true
+                        startupCompleted = true
                     }
-                } else if baseUri.isEmpty {
-                    startTourOnConfiguration = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                        showAppTour = true
+                } else {
+                    startupCompleted = true
+                    if !versionNoticePresented {
+                        presentUnreadNews()
                     }
                 }
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                wasInBackground = true
+            } else if phase == .active, wasInBackground {
+                wasInBackground = false
+                if startupCompleted, rootViewController?.presentedViewController == nil {
+                    presentUnreadNews()
+                }
+            }
+        }
+        .modifier(NewsAlert(isPresented: $showNews))
         .onReceive(NotificationCenter.default.publisher(for: .showProPromotionRequest)) { _ in
             guard PurchaseManager.shared.isMaxStatusResolved, !PurchaseManager.shared.hasProFeatureAccess else {
                 return
@@ -270,7 +291,12 @@ struct RootTabView: View {
 
             showGlobalProPromotion = true
         }
-        .sheet(isPresented: $showAppTour) {
+        .sheet(isPresented: $showAppTour, onDismiss: {
+            if showNewsAfterTour {
+                showNewsAfterTour = false
+                presentUnreadNews()
+            }
+        }) {
             AppTourView(isPresented: $showAppTour, startOnConfiguration: startTourOnConfiguration)
         }
         .sheet(isPresented: $showGlobalProPromotion) {
@@ -282,31 +308,37 @@ struct RootTabView: View {
         }
     }
     
-    private func checkAndShowDisclaimerAndThen(completion: @escaping () -> Void) {
+    private func presentUnreadNews() {
+        guard !showAppTour, !showGlobalProPromotion, NewsAlert.hasUnreadNews else { return }
+        showNews = true
+    }
+
+    private var rootViewController: UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }?
+            .rootViewController
+    }
+
+    private func checkAndShowDisclaimerAndThen(completion: @escaping (Bool) -> Void) {
         let versionNumber: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String
         let showOnceKey = "showedWarningIn\(versionNumber)"
         
         if UserDefaultsRepository.disclaimerSeen.value || UserDefaults.standard.bool(forKey: showOnceKey) {
-            completion()
+            completion(false)
             return
         }
         
         // Show Alert
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            let window = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .flatMap { $0.windows }
-                .first { $0.isKeyWindow }
-
-            if let window = window,
-               let rootViewController = window.rootViewController {
-                   
+            if let rootViewController {
                 rootViewController.showAcceptDeclineAlert(title: NSLocalizedString("Disclaimer!", comment: "Disclaimer Popup Title"), message:
                 NSLocalizedString("Don't use this App for medical decisions! It comes with absolutely NO WARRANTY. It is maintained by volunteers only. Use it at your own risk!", comment: "Disclaimer Popup Message"),
                       showOnceKey: showOnceKey,
-                      onAccept: completion)
+                      onAccept: { completion(true) })
             } else {
-                 completion()
+                completion(false)
             }
         }
     }

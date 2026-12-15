@@ -24,7 +24,7 @@ class NightguardUITests: XCTestCase {
         app = XCUIApplication()
         setupSnapshot(app)
 
-        app.launchArguments.append("--uitesting")
+        app.launchArguments += ["--uitesting", "-confirmedNewsEdition", "christmas-2026"]
         app.launchEnvironment["TEST"] = "1"
         app.launch()
 

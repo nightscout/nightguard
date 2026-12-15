@@ -919,3 +919,11 @@ Damit diese funktionieren, müssen Nightguard Widgets auf dem Lock-Screen platzi
 
 /* CarPlay glucose chart time window */
 "Last hour" = "Letzte Stunde";
+
+/* News */
+"News" = "News";
+"News.Christmas2026.Message" = "Vielen Dank für den Support der App! Um etwas zurückzugeben, gibt es zu Weihnachten mit dem Gutscheincode „XMASPRO26“ einen Monat Pro kostenlos. Mit „XMASMAX26“ gibt es das Max-Abo zum deutlich reduzierten Preis.";
+"News.Christmas2026.RedeemPro" = "Pro-Angebot einlösen";
+"News.Christmas2026.RedeemMax" = "Max-Angebot einlösen";
+"News.Confirm" = "Als gelesen markieren";
+"News.CloseForNow" = "Vorerst schließen";
