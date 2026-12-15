@@ -8,6 +8,31 @@ import XCTest
 
 final class NightscoutCacheServiceTest: XCTestCase {
 
+    func testCarPlayRefreshAndStaleBoundaries() {
+        let data = NightscoutData()
+        XCTAssertTrue(CarPlayReading(stored: data, fetched: nil).needsRefresh(everyMinute: false))
+        XCTAssertFalse(CarPlayReading(stored: data, fetched: nil).isStale)
+        data.time = 1000000
+        func reading(age: TimeInterval) -> CarPlayReading {
+            CarPlayReading(stored: data, fetched: nil, now: Date(timeIntervalSince1970: 1000 + age))
+        }
+        XCTAssertFalse(reading(age: 59).needsRefresh(everyMinute: true))
+        XCTAssertTrue(reading(age: 60).needsRefresh(everyMinute: true))
+        XCTAssertFalse(reading(age: 299).needsRefresh(everyMinute: false))
+        XCTAssertTrue(reading(age: 300).needsRefresh(everyMinute: false))
+        XCTAssertFalse(reading(age: 900).isStale)
+        XCTAssertTrue(reading(age: 901).isStale)
+    }
+
+    func testCarPlayUsesNewestReadingIncludingBackgroundUpdates() {
+        let stored = NightscoutData()
+        let fetched = NightscoutData()
+        fetched.time = 2000
+        XCTAssertTrue(CarPlayReading(stored: stored, fetched: fetched).data === fetched)
+        stored.time = 3000
+        XCTAssertTrue(CarPlayReading(stored: stored, fetched: fetched).data === stored)
+    }
+
     override func tearDown() {
         NightscoutCacheService.singleton.updateTodaysBgDataForTesting([])
 

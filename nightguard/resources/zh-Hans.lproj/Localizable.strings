@@ -972,3 +972,5 @@
 "News.Christmas2026.RedeemMax" = "兑换 Max 优惠";
 "News.Confirm" = "标记为已读";
 "News.CloseForNow" = "暂时关闭";
+
+"Stale reading" = "读数已过期";

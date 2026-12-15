@@ -13,10 +13,12 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private var snoozeExpiration: DispatchWorkItem?
     
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
+        active = templateApplicationScene.activationState == .foregroundActive
         handleConnect(interfaceController: interfaceController)
     }
 
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
+        active = templateApplicationScene.activationState == .foregroundActive
         handleConnect(interfaceController: interfaceController)
     }
 
@@ -26,6 +28,73 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {
         handleDisconnect()
+    }
+
+    private var refreshTimer: Timer?
+    private var latestReading: NightscoutData?
+    private var active = false
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        active = true
+        reconcileRefresh()
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        active = false
+        stopRefresh()
+    }
+
+    private func stopRefresh() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+    }
+
+    @objc private func reconcileRefresh() {
+        guard active, interfaceController != nil, PurchaseManager.shared.hasProFeatureAccess else {
+            stopRefresh()
+            latestReading = nil
+            updateCarPlayUI()
+            return
+        }
+        guard refreshTimer == nil else { return }
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.poll(force: false)
+        }
+        poll(force: true)
+    }
+
+    private func currentReading() -> CarPlayReading {
+        CarPlayReading(stored: NightscoutDataRepository.singleton.loadCurrentNightscoutData(),
+                       fetched: latestReading)
+    }
+
+    private func poll(force: Bool) {
+        guard let timer = refreshTimer else { return }
+        refreshTemplate()
+        guard !UserDefaultsRepository.baseUri.value.isEmpty,
+              force || currentReading().needsRefresh(everyMinute: UserDefaultsRepository.checkBGEveryMinute.value) else { return }
+
+        // Bypass the five-minute stream cache only when due. Concurrent callers
+        // still share the network request, including the phone's foreground UI.
+        AppLogger.singleton.debug("CarPlay: requesting glucose entries")
+        NightscoutEntriesStream.shared.refresh(force: true) { [weak self, weak timer] result in
+            guard let self, let timer, timer === self.refreshTimer else { return }
+            guard case .data(let records) = result else {
+                AppLogger.singleton.warning("CarPlay: entry refresh failed")
+                return
+            }
+            NightscoutService.singleton.makeCurrentData(from: records, enrichWithProperties: false) { [weak self, weak timer] result in
+                guard let self, let timer, timer === self.refreshTimer else { return }
+                guard case .data(let reading) = result else {
+                    AppLogger.singleton.warning("CarPlay: no glucose reading available")
+                    return
+                }
+                // Keep the lightweight result local to avoid overwriting pump
+                // properties or interfering with the phone's alarm evaluation.
+                self.latestReading = CarPlayReading(stored: reading, fetched: self.latestReading).data
+                self.refreshTemplate()
+            }
+        }
     }
 
     @objc private func updateCarPlayUI() {
@@ -66,7 +135,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     }
 
     private func createListTemplate() -> CPListTemplate {
-        let nightscoutData = NightscoutCacheService.singleton.getCurrentNightscoutData()
+        let current = currentReading()
+        let nightscoutData = current.data
         
         let units = UserDefaultsRepository.units.value
         let bgValue = UnitsConverter.mgdlToDisplayUnits(nightscoutData.sgv, units: units)
@@ -78,6 +148,9 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         if nightscoutData.time.doubleValue > 0 {
             let readingDate = Date(timeIntervalSince1970: nightscoutData.time.doubleValue / 1000)
             detail += " · \(readingDate.formatted(date: .omitted, time: .shortened))"
+        }
+        if current.isStale {
+            detail = NSLocalizedString("Stale reading", comment: "CarPlay glucose older than 15 minutes") + " · " + detail
         }
         let reading = "\(bgValue) \(units)"
         let readingItem = CPListItem(text: reading, detailText: detail)
@@ -122,13 +195,16 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     }
 
     private func historyImages(currentData: NightscoutData, units: Units, size: CGSize, count: Int) -> [UIImage] {
-        let cache = NightscoutCacheService.singleton
+        let repository = NightscoutDataRepository.singleton
         let now = Date().timeIntervalSince1970 * 1000
         let duration = NightguardDisplaySnapshot.liveActivityHistoryDuration * 1000
         let start = now - duration
         let history = NightguardDisplaySnapshot.historyValues(
             // The comparison series shifts yesterday's timestamps into today.
-            cache.getYesterdaysBgDataRaw() + cache.getTodaysBgData(),
+            repository.loadYesterdaysBgDataRaw() + repository.loadTodaysBgData()
+                + NightscoutEntriesStream.shared.bloodSugars(
+                    from: Date(timeIntervalSince1970: start / 1000), to: Date()
+                ),
             including: currentData
         )
         var samplesByTimestamp: [Double: BloodSugar] = [:]
@@ -261,6 +337,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         #if MAIN_APP
         AppLogger.singleton.debug("CarPlay: didConnect")
         #endif
+        if self.interfaceController != nil { handleDisconnect() }
         self.interfaceController = interfaceController
         snoozeObservation = AlarmRule.snoozedUntilTimestamp.observeChanges { [weak self] _ in
             self?.updateCarPlayUI()
@@ -275,7 +352,9 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         }
 
         NotificationCenter.default.addObserver(self, selector: #selector(updateCarPlayUI), name: NSNotification.Name("NightscoutDataUpdated"), object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(updateCarPlayUI), name: NSNotification.Name("ProAccessStatusChanged"), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reconcileRefresh), name: NSNotification.Name("ProAccessStatusChanged"), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateCarPlayUI), name: Notification.Name("CarPlayBackgroundDataUpdated"), object: nil)
+        if active { reconcileRefresh() }
     }
 
     private func scheduleSnoozeRefresh() {
@@ -293,6 +372,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     }
 
     private func handleDisconnect() {
+        stopRefresh()
+        latestReading = nil
         snoozeObservation = nil
         snoozeExpiration?.cancel()
         snoozeExpiration = nil

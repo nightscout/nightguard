@@ -927,3 +927,5 @@ Damit diese funktionieren, müssen Nightguard Widgets auf dem Lock-Screen platzi
 "News.Christmas2026.RedeemMax" = "Max-Angebot einlösen";
 "News.Confirm" = "Als gelesen markieren";
 "News.CloseForNow" = "Vorerst schließen";
+
+"Stale reading" = "Wert veraltet";

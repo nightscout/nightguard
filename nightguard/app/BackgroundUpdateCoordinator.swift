@@ -81,6 +81,9 @@ final class BackgroundUpdateCoordinator {
                             from: nightscoutData,
                             previousValues: historyValues
                         )
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: Notification.Name("CarPlayBackgroundDataUpdated"), object: nil)
+                        }
                         let hasNewData = nightscoutData.time.doubleValue > previousTimestamp
 
                         AppLogger.singleton.info(

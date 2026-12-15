@@ -190,3 +190,27 @@ class NightscoutData : NSObject, Codable, NSSecureCoding {
     }
 }
 
+
+#if os(iOS)
+struct CarPlayReading {
+    let data: NightscoutData
+    private let age: TimeInterval
+
+    init(stored: NightscoutData, fetched: NightscoutData?, now: Date = Date()) {
+        if let fetched, fetched.time.doubleValue > stored.time.doubleValue {
+            data = fetched
+        } else {
+            data = stored
+        }
+        age = now.timeIntervalSince1970 - data.time.doubleValue / 1000
+    }
+
+    func needsRefresh(everyMinute: Bool) -> Bool {
+        data.time.doubleValue <= 0 || age >= (everyMinute ? 60 : 300)
+    }
+
+    var isStale: Bool {
+        data.time.doubleValue > 0 && age > NightguardDisplaySnapshot.maxFreshAge
+    }
+}
+#endif
