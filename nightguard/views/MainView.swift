@@ -13,12 +13,24 @@ import StoreKit
 
 // MARK: - ChartView (SpriteKit Wrapper)
 
+final class ChartSKView: SKView {
+    weak var viewModel: MainViewModel?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let chart = scene as? ChartScene, chart.view === self,
+              chart.resizeChart(to: bounds.size) else { return }
+        viewModel?.chartDidRepaint()
+    }
+}
+
 struct ChartView: UIViewRepresentable {
     let viewModel: MainViewModel
     let chartScene: ChartScene
 
-    func makeUIView(context: Context) -> SKView {
-        let skView = SKView()
+    func makeUIView(context: Context) -> ChartSKView {
+        let skView = ChartSKView()
+        skView.viewModel = viewModel
         skView.backgroundColor = .black
         skView.isUserInteractionEnabled = true
         skView.presentScene(chartScene)
@@ -36,10 +48,11 @@ struct ChartView: UIViewRepresentable {
         return skView
     }
 
-    func updateUIView(_ uiView: SKView, context: Context) {
+    func updateUIView(_ uiView: ChartSKView, context: Context) {
         // Re-present the scene if it detached (happens after tab switches)
         if uiView.scene == nil || chartScene.view != uiView {
             uiView.presentScene(chartScene)
+            uiView.setNeedsLayout()
 
             // After presenting, trigger an immediate repaint if we're visible
             DispatchQueue.main.async {
@@ -223,7 +236,6 @@ struct MainView: View {
     @State private var showPreferences = false
     @State private var promotionFocus: PromotionFocus?
     @State private var showReviewPrompt = false
-    @State private var chartScene: ChartScene?
     @Environment(\.selectedTab) private var selectedTab
 
     var body: some View {
@@ -328,13 +340,9 @@ struct MainView: View {
                     .padding(.bottom, 8)
 
                     // Chart - expands to fill remaining space
-                    ZStack {
-                        if let scene = chartScene {
-                            ChartView(viewModel: viewModel, chartScene: scene)
-                        }
-                    }
-                    .frame(minHeight: 150, maxHeight: .infinity)
-                    .padding(.bottom, 8)
+                    ChartView(viewModel: viewModel, chartScene: viewModel.skScene)
+                        .frame(minHeight: 150, maxHeight: .infinity)
+                        .padding(.bottom, 8)
 
                     // Snooze slider and always-available actions menu
                     ZStack {
@@ -374,15 +382,6 @@ struct MainView: View {
                 }
             }
             .onAppear {
-                // Only setup chart if it hasn't been created yet
-                // This prevents recreating the chart on tab switches
-                if chartScene == nil {
-                    // Calculate chart height based on available geometry
-                    let chartHeight = calculateChartHeight(totalHeight: geometry.size.height)
-
-                    setupChart(height: chartHeight)
-                }
-
                 viewModel.isVisible = true
                 viewModel.chartDidAppear()
 
@@ -486,42 +485,6 @@ struct MainView: View {
         }
     }
 
-    private func calculateChartHeight(totalHeight: CGFloat) -> CGFloat {
-        // Calculate heights of other UI components
-        let topSectionHeight: CGFloat = 200 // Estimated BG value section
-        let careDataHeight: CGFloat = viewModel.showCareAndLoopData ? 50 : 0
-        let statsPanelHeight: CGFloat = viewModel.showStatsPanelView ? 88 : 0
-        let bottomControlsHeight: CGFloat = viewModel.showSnoozeSlider ? viewModel.slideToSnoozeHeight : 0
-        let spacing: CGFloat = 24
-
-        let usedHeight = topSectionHeight + careDataHeight + statsPanelHeight + bottomControlsHeight + spacing
-        let chartHeight = max(150, totalHeight - usedHeight)
-
-        return chartHeight
-    }
-
-    private func setupChart(height: CGFloat) {
-        let scene = ChartScene(
-            size: CGSize(width: UIScreen.main.bounds.width, height: height),
-            newCanvasWidth: 2048,
-            useContrastfulColors: false,
-            showYesterdaysBgs: UserDefaultsRepository.showYesterdaysBgs.value
-        )
-        chartScene = scene
-        viewModel.skScene = scene
-    }
-
-    private func updateChartSceneSize(width: CGFloat, height: CGFloat) {
-        let scene = ChartScene(
-            size: CGSize(width: width, height: height),
-            newCanvasWidth: 2048,
-            useContrastfulColors: false,
-            showYesterdaysBgs: UserDefaultsRepository.showYesterdaysBgs.value
-        )
-        chartScene = scene
-        viewModel.skScene = scene
-    }
-    
     private func maybePresentReviewPrompt() {
         guard viewModel.isVisible,
               selectedTab == .main,

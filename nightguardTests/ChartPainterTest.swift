@@ -12,6 +12,24 @@ class ChartPainterTest: XCTestCase {
 
     let chartPainter : ChartPainter = ChartPainter(canvasWidth: 165, canvasHeight: 125)
 
+    func testChartResizePreservesZoomAndClampsScrollToVisibleCanvas() {
+        let scene = ChartScene(size: CGSize(width: 300, height: 200), newCanvasWidth: 2048,
+                               useContrastfulColors: false, showYesterdaysBgs: false)
+        scene.maxYDisplayValue = 270
+        scene.chartNode.position.x = -1500
+        XCTAssertFalse(scene.resizeChart(to: .zero))
+        XCTAssertFalse(scene.resizeChart(to: scene.size))
+
+        for viewport in [CGSize(width: 393, height: 325.5), CGSize(width: 393, height: 240)] {
+            XCTAssertTrue(scene.resizeChart(to: viewport))
+            XCTAssertEqual(scene.size, viewport)
+            XCTAssertEqual(scene.chartNode.position.x, -1500)
+            XCTAssertEqual(scene.maxYDisplayValue, 270)
+        }
+        XCTAssertTrue(scene.resizeChart(to: CGSize(width: 1024, height: 480)))
+        XCTAssertEqual(scene.chartNode.position.x, -1024)
+    }
+
     func testStatisticsNormalizationKeepsAscendingV3ValuesChronological() {
         let calendar = statisticsTestCalendar()
         let values = [
@@ -192,6 +210,28 @@ class ChartPainterTest: XCTestCase {
         let hours = chartPainter.determineHoursBetween(minTimestamp, maxTimestamp: maxTimestamp)
         
         XCTAssertEqual(24, hours.count)
+    }
+
+    func testSelectionCardFitsAtChartEdges() {
+        for size in [CGSize(width: 162, height: 115), CGSize(width: 393, height: 325)] {
+            let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4)
+            for x in [0, size.width / 2, size.width] {
+                for y in [0, size.height / 2, size.height] {
+                    let point = CGPoint(x: x, y: y)
+                    let frame = ChartScene.selectionCardFrame(at: point, cardSize: CGSize(width: 72, height: 60), in: size)
+                    XCTAssertTrue(bounds.contains(frame))
+                    XCTAssertFalse(frame.contains(point))
+                }
+            }
+        }
+    }
+
+    func testWideTreatmentCardLeavesWatchFocusVisible() {
+        let center = CGPoint(x: 81, y: 57.5)
+        let frame = ChartScene.selectionCardFrame(at: center, cardSize: CGSize(width: 105, height: 67),
+                                                  in: CGSize(width: 162, height: 115))
+        XCTAssertGreaterThan(frame.width, 60)
+        XCTAssertFalse(frame.intersects(CGRect(x: 73, y: 49.5, width: 16, height: 16)))
     }
 
     func testChartSelectionChoosesNearestBloodSugar() {

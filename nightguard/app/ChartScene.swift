@@ -56,6 +56,22 @@ class ChartScene : SKScene {
     
     // maxYDisplayValue is the maximum Value that will be displayed in the chart.
     // Blood values that are higher will be set to maxYDisplayValue instead.
+    #if os(iOS)
+    @discardableResult
+    func resizeChart(to viewport: CGSize) -> Bool {
+        guard viewport.width.isFinite, viewport.height.isFinite,
+              viewport.width > 0, viewport.height >= 1, viewport != size else { return false }
+
+        let oldSize = size
+        size = viewport
+        AppLogger.singleton.debug("ChartScene: layout view=\(viewport) previous=\(oldSize) scene=\(size)")
+        paintChart(oldBloodSugarDays, newCanvasWidth: canvasWidth, maxYDisplayValue: maxYDisplayValue,
+                   moveToLatestValue: false, useContrastfulColors: false, showYesterdaysBgs: showYesterdaysBgs)
+        chartNode.position.x = normalizedXPosition(chartNode.position.x)
+        return true
+    }
+    #endif
+
     func paintChart(_ days : [[BloodSugar]], newCanvasWidth : CGFloat, maxYDisplayValue : CGFloat, moveToLatestValue : Bool,
                     displayDaysLegend : Bool, useConstrastfulColors : Bool, showYesterdaysBgs : Bool) {
 
@@ -208,6 +224,8 @@ class ChartScene : SKScene {
         selectedBloodSugar = selected
         selectedTreatments = treatments(for: selected)
         redrawSelectionOverlay()
+        selectionOverlay.alpha = 0
+        selectionOverlay.run(.fadeIn(withDuration: 0.14), withKey: "appear")
         restartSelectionTimeout()
     }
 
@@ -295,55 +313,45 @@ class ChartScene : SKScene {
         // ChartPainter draws in a top-left coordinate system, while SpriteKit
         // positions overlay nodes in a bottom-left coordinate system.
         let y = size.height - painter.calcYValue(value.value)
-        let lineColor = UIColor.white.withAlphaComponent(0.8)
+        let compact = size.height <= 150 || size.width < 240
+        let center = CGPoint(x: x, y: y)
+        let vertical = SKShapeNode(rectOf: CGSize(width: 1, height: size.height))
+        vertical.position = CGPoint(x: x, y: size.height / 2)
+        vertical.fillColor = UIColor.white.withAlphaComponent(0.52)
+        vertical.strokeColor = .clear
+        selectionOverlay.addChild(vertical)
 
-        let verticalLine = SKShapeNode(rectOf: CGSize(width: 1, height: size.height))
-        verticalLine.position = CGPoint(x: x, y: size.height / 2)
-        verticalLine.fillColor = lineColor
-        verticalLine.strokeColor = .clear
-        selectionOverlay.addChild(verticalLine)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: y))
+        path.addLine(to: CGPoint(x: size.width, y: y))
+        let horizontal = SKShapeNode(path: path.copy(dashingWithPhase: 0, lengths: [4, 4]))
+        horizontal.strokeColor = UIColor.white.withAlphaComponent(0.32)
+        horizontal.lineWidth = 1
+        selectionOverlay.addChild(horizontal)
 
-        let horizontalLine = SKShapeNode(rectOf: CGSize(width: size.width, height: 1))
-        horizontalLine.position = CGPoint(x: size.width / 2, y: y)
-        horizontalLine.fillColor = lineColor
-        horizontalLine.strokeColor = .clear
-        selectionOverlay.addChild(horizontalLine)
+        let halo = SKShapeNode(circleOfRadius: compact ? 8 : 12)
+        halo.position = center
+        halo.fillColor = UIColor.nightguardGreen().withAlphaComponent(0.24)
+        halo.strokeColor = .clear
+        halo.zPosition = 1
+        selectionOverlay.addChild(halo)
 
-        let point = SKShapeNode(circleOfRadius: size.height < 400 ? 4 : 6)
-        point.position = CGPoint(x: x, y: y)
+        let point = SKShapeNode(circleOfRadius: compact ? 3.5 : 5)
+        point.position = center
         point.fillColor = UIColor.nightguardGreen()
         point.strokeColor = .white
-        point.lineWidth = 1
+        point.lineWidth = compact ? 1 : 1.5
+        point.zPosition = 2
         selectionOverlay.addChild(point)
 
-        let valueLabel = SKLabelNode(fontNamed: "Helvetica-Bold")
-        valueLabel.text = UnitsConverter.mgdlToDisplayUnits(value.value.cleanValue)
-        valueLabel.fontSize = size.height < 400 ? 14 : 22
-        valueLabel.fontColor = .white
-        valueLabel.horizontalAlignmentMode = x > size.width * 0.65 ? .right : .left
-        valueLabel.verticalAlignmentMode = .center
-        valueLabel.position = CGPoint(x: x + (valueLabel.horizontalAlignmentMode == .right ? -6 : 6), y: labelY(for: y, offset: 22))
-        selectionOverlay.addChild(valueLabel)
-
-        let timeLabel = SKLabelNode(fontNamed: "Helvetica")
-        timeLabel.text = selectionTimeFormatter.string(from: value.date)
-        timeLabel.fontSize = size.height < 400 ? 10 : 14
-        timeLabel.fontColor = .white
-        timeLabel.horizontalAlignmentMode = valueLabel.horizontalAlignmentMode
-        timeLabel.verticalAlignmentMode = .center
-        timeLabel.position = CGPoint(x: valueLabel.position.x, y: labelY(for: y, offset: 38))
-        selectionOverlay.addChild(timeLabel)
+        let card = selectionCard(for: value, compact: compact)
+        let frame = Self.selectionCardFrame(at: center, cardSize: card.frame.size, in: size)
+        card.setScale(frame.width / card.frame.width)
+        card.position = CGPoint(x: frame.midX, y: frame.midY)
+        card.zPosition = 4
+        selectionOverlay.addChild(card)
 
         if !selectedTreatments.isEmpty {
-            let treatmentLabel = SKLabelNode(fontNamed: "Helvetica-Bold")
-            treatmentLabel.text = selectedTreatments.map(treatmentText).joined(separator: "  ")
-            treatmentLabel.fontSize = size.height < 400 ? 12 : 18
-            treatmentLabel.fontColor = UIColor.nightguardYellow()
-            treatmentLabel.horizontalAlignmentMode = valueLabel.horizontalAlignmentMode
-            treatmentLabel.verticalAlignmentMode = .center
-            treatmentLabel.position = CGPoint(x: valueLabel.position.x, y: labelY(for: y, offset: 58))
-            selectionOverlay.addChild(treatmentLabel)
-
             for treatment in selectedTreatments {
                 let treatmentPoint = SKShapeNode(circleOfRadius: size.height < 400 ? 6 : 9)
                 treatmentPoint.position = CGPoint(
@@ -351,17 +359,73 @@ class ChartScene : SKScene {
                     y: y)
                 treatmentPoint.fillColor = .clear
                 treatmentPoint.strokeColor = UIColor.nightguardYellow()
-                treatmentPoint.lineWidth = size.height < 400 ? 2 : 3
+                treatmentPoint.lineWidth = compact ? 1 : 1.5
+                treatmentPoint.zPosition = 3
                 selectionOverlay.addChild(treatmentPoint)
             }
         }
     }
 
-    private func labelY(for chartY: CGFloat, offset: CGFloat) -> CGFloat {
-        if chartY > size.height * 0.65 {
-            return max(12, chartY - offset)
+    private func selectionCard(for value: BloodSugar, compact: Bool) -> SKShapeNode {
+        let padding: CGFloat = compact ? 5 : 9
+        let gap: CGFloat = compact ? 2 : 4
+        var rows: [SKLabelNode] = []
+        func addRow(_ text: String, _ font: UIFont, _ color: UIColor) {
+            let label = SKLabelNode()
+            label.attributedText = NSAttributedString(string: text, attributes: [
+                .font: font, .foregroundColor: color
+            ])
+            label.verticalAlignmentMode = .center
+            rows.append(label)
         }
-        return min(size.height - 12, chartY + offset)
+
+        addRow(UnitsConverter.mgdlToDisplayUnits(value.value.cleanValue),
+               .monospacedDigitSystemFont(ofSize: compact ? 15 : 22, weight: .semibold), .white)
+        addRow(selectionTimeFormatter.string(from: value.date),
+               .systemFont(ofSize: compact ? 10 : 13), UIColor(white: 0.8, alpha: 1))
+        let treatments = selectedTreatments.map(treatmentText).filter { !$0.isEmpty }
+        if !treatments.isEmpty {
+            addRow(treatments.joined(separator: "  "), .systemFont(ofSize: compact ? 11 : 14, weight: .medium),
+                   .nightguardYellow())
+            if let row = rows.last {
+                let available = compact ? size.width / 2 - 14 : size.width - 10
+                row.preferredMaxLayoutWidth = max(1, available - 2 * padding)
+                row.numberOfLines = compact ? 2 : 3
+                row.lineBreakMode = .byTruncatingTail
+            }
+        }
+
+        let width = (rows.map { $0.frame.width }.max() ?? 0) + 2 * padding
+        let height = rows.reduce(2 * padding - gap) { $0 + $1.frame.height + gap }
+        let card = SKShapeNode(rectOf: CGSize(width: width, height: height), cornerRadius: compact ? 8 : 12)
+        card.fillColor = UIColor(white: 0.10, alpha: 0.95)
+        card.strokeColor = UIColor(white: 1, alpha: 0.2)
+        card.lineWidth = 0.75
+        var top = height / 2 - padding
+        for row in rows {
+            row.position.y = top - row.frame.height / 2
+            row.zPosition = 1
+            card.addChild(row)
+            top -= row.frame.height + gap
+        }
+        return card
+    }
+
+    static func selectionCardFrame(at point: CGPoint, cardSize: CGSize, in size: CGSize) -> CGRect {
+        let margin: CGFloat = 4
+        let offset: CGFloat = size.height <= 150 ? 9 : 14
+        // Fit on at least one side of the focus point, including on small watches.
+        let horizontalRoom = max(point.x, size.width - point.x) - margin - offset
+        let verticalRoom = max(point.y, size.height - point.y) - margin - offset
+        let sideScale = max(horizontalRoom / cardSize.width, verticalRoom / cardSize.height)
+        let scale = max(0, min(1, sideScale, (size.width - 2 * margin) / cardSize.width,
+                               (size.height - 2 * margin) / cardSize.height))
+        let fitted = CGSize(width: cardSize.width * scale, height: cardSize.height * scale)
+        let x = point.x < size.width / 2 ? point.x + offset : point.x - offset - fitted.width
+        let y = point.y < size.height / 2 ? point.y + offset : point.y - offset - fitted.height
+        return CGRect(x: max(margin, min(x, size.width - margin - fitted.width)),
+                      y: max(margin, min(y, size.height - margin - fitted.height)),
+                      width: fitted.width, height: fitted.height)
     }
 
     private lazy var selectionTimeFormatter: DateFormatter = {

@@ -188,7 +188,7 @@ class MainViewModel: ObservableObject, Identifiable {
             self?.crownMode = .scroll
         }
         #else
-        // iOS initialization - scene will be set up later by the view
+        // ChartSKView supplies the actual size on its first layout.
         let defaultSize = CGSize(width: 400, height: 400)
         skScene = ChartScene(size: defaultSize, newCanvasWidth: 2048, useContrastfulColors: false, showYesterdaysBgs: UserDefaultsRepository.showYesterdaysBgs.value)
         setupiOSObservers()
@@ -587,7 +587,7 @@ class MainViewModel: ObservableObject, Identifiable {
         reconcileChartAutoScroll()
     }
 
-    private func chartDidRepaint() {
+    func chartDidRepaint() {
         reconcileChartAutoScroll()
     }
 
