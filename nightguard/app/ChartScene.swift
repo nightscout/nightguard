@@ -35,7 +35,7 @@ class ChartScene : SKScene {
     private(set) var isSelecting = false
     private(set) var selectedBloodSugar: BloodSugar?
     private(set) var selectedTreatments: [Treatment] = []
-    var onSelectionTimeout: (() -> Void)?
+    private var crownSelectionActive = false
     
     init(size: CGSize, newCanvasWidth : CGFloat, useContrastfulColors : Bool, showYesterdaysBgs : Bool) {
         
@@ -75,10 +75,10 @@ class ChartScene : SKScene {
     func paintChart(_ days : [[BloodSugar]], newCanvasWidth : CGFloat, maxYDisplayValue : CGFloat, moveToLatestValue : Bool,
                     displayDaysLegend : Bool, useConstrastfulColors : Bool, showYesterdaysBgs : Bool) {
 
-        deactivateSelection()
-
-        //        let maxYDisplayValue : CGFloat = 250
-        //        defaults.setFloat(Float(maxYDisplayValue), forKey: "maximumBloodGlucoseDisplayed")
+        let anchor = selectedBloodSugar.flatMap { value in
+            self.chartPainter.map { (value.timestamp, screenX(for: value, painter: $0)) }
+        }
+        if !crownSelectionActive { deactivateSelection() }
         
         self.oldBloodSugarDays = days
         self.maxYDisplayValue = maxYDisplayValue
@@ -93,10 +93,8 @@ class ChartScene : SKScene {
         
         let chartPainter : ChartPainter = ChartPainter(
             canvasWidth: Int(canvasWidth),
-            canvasHeight: Int(size.height));
+            canvasHeight: Int(size.height))
 
-        self.chartPainter = chartPainter
-        
         let (chartImage, displayPosition) = chartPainter.drawImage(
             days, maxBgValue: maxYDisplayValue,
             upperBoundNiceValue: UserDefaultsRepository.upperBound.value,
@@ -125,6 +123,7 @@ class ChartScene : SKScene {
             )
         }
 
+        self.chartPainter = chartPainter
         // Clear any existing actions before applying new texture. The caller
         // can immediately re-apply the auto-follow policy after this repaint.
         self.chartNode.removeAllActions()
@@ -143,7 +142,18 @@ class ChartScene : SKScene {
             latestXPosition = nil
         }
 
-        if moveToLatestValue {
+        if crownSelectionActive {
+            // The time scale can change when a new reading arrives.
+            if let (timestamp, x) = anchor,
+               let value = selectableBloodSugars.min(by: {
+                   abs($0.timestamp - timestamp) < abs($1.timestamp - timestamp)
+               }) {
+                moveXTranslationPosition(x - screenX(for: value, painter: chartPainter))
+                updateSelection(value)
+            } else {
+                beginCrownSelection()
+            }
+        } else if moveToLatestValue {
             self.moveToLatestValue(animated: true)
         }
     }
@@ -229,7 +239,15 @@ class ChartScene : SKScene {
         restartSelectionTimeout()
     }
 
+    func beginCrownSelection() {
+        stopMovingToLatestValue()
+        deactivateSelection()
+        crownSelectionActive = true
+        activateSelection(atSceneX: size.width / 2)
+    }
+
     func deactivateSelection() {
+        crownSelectionActive = false
         selectionTimeoutWorkItem?.cancel()
         selectionTimeoutWorkItem = nil
         isSelecting = false
@@ -254,18 +272,25 @@ class ChartScene : SKScene {
         guard !values.isEmpty else { return }
 
         if !isSelecting {
-            activateSelection()
+            beginCrownSelection()
             return
         }
 
         guard let current = selectedBloodSugar,
               let currentIndex = values.firstIndex(where: { $0.timestamp == current.timestamp && $0.value == current.value }) else {
-            activateSelection()
+            beginCrownSelection()
             return
         }
 
         let targetIndex = min(max(currentIndex + steps, 0), values.count - 1)
-        updateSelection(values[targetIndex])
+        let target = values[targetIndex]
+        if let painter = chartPainter {
+            let x = screenX(for: target, painter: painter)
+            let inset = size.width * 0.2
+            let visibleX = min(max(x, inset), size.width - inset)
+            moveXTranslationPosition(visibleX - x)
+        }
+        updateSelection(target)
     }
 
     private var selectableBloodSugars: [BloodSugar] {
@@ -283,11 +308,12 @@ class ChartScene : SKScene {
     }
 
     private func restartSelectionTimeout() {
+        // The watch model owns the Crown timeout so it can pause offscreen.
+        guard !crownSelectionActive else { return }
         selectionTimeoutWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.deactivateSelection()
-            self.onSelectionTimeout?()
         }
         selectionTimeoutWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + selectionTimeout, execute: workItem)

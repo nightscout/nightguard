@@ -125,6 +125,7 @@ class MainViewModel: ObservableObject, Identifiable {
     // MARK: - Watch-Specific Properties
     private let appearanceRefresh = DeferredAppearanceRefresh()
     private var needsAppearanceRefresh = false
+    private var crownTimeout: DispatchWorkItem?
 
     enum CrownMode {
         case scroll
@@ -184,9 +185,6 @@ class MainViewModel: ObservableObject, Identifiable {
         let bounds = WKInterfaceDevice.current().screenBounds
         let chartSceneHeight = MainViewModel.determineSceneHeightFromCurrentWatchType(interfaceBounds: bounds)
         skScene = ChartScene(size: CGSize(width: bounds.width, height: chartSceneHeight), newCanvasWidth: bounds.width * 4, useContrastfulColors: false, showYesterdaysBgs: UserDefaultsRepository.showYesterdaysBgs.value)
-        skScene.onSelectionTimeout = { [weak self] in
-            self?.crownMode = .scroll
-        }
         #else
         // ChartSKView supplies the actual size on its first layout.
         let defaultSize = CGSize(width: 400, height: 400)
@@ -498,12 +496,28 @@ class MainViewModel: ObservableObject, Identifiable {
             return
         }
 
-        if mode != .select {
-            skScene.deactivateSelection()
-        } else {
-            skScene.activateSelection()
-        }
         crownMode = mode
+        if mode == .select {
+            skScene.beginCrownSelection()
+        } else {
+            skScene.deactivateSelection()
+        }
+        chartInteractionDidChange()
+    }
+
+    private func updateCrownTimeout() {
+        crownTimeout?.cancel()
+        crownTimeout = nil
+        guard crownMode == .select, isChartVisible, AppState.isUIActive else { return }
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.crownTimeout = nil
+            self.skScene.deactivateSelection()
+            self.crownMode = .scroll
+            self.reconcileChartAutoScroll()
+        }
+        crownTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
     }
 
     func eventuallyNotify() {
@@ -535,6 +549,7 @@ class MainViewModel: ObservableObject, Identifiable {
     func chartDidAppear() {
         isChartVisible = true
         #if os(watchOS)
+        updateCrownTimeout()
         skScene.stopMovingToLatestValue()
         chartAutoScrollPolicy.reset(initialDelay: DeferredAppearanceRefresh.delay)
         #else
@@ -547,6 +562,7 @@ class MainViewModel: ObservableObject, Identifiable {
         isChartVisible = false
         cancelChartAutoScroll()
         #if os(watchOS)
+        updateCrownTimeout()
         appearanceRefresh.cancel()
         needsAppearanceRefresh = false
         skScene.stopMovingToLatestValue()
@@ -554,6 +570,9 @@ class MainViewModel: ObservableObject, Identifiable {
     }
 
     func chartDidBecomeActive() {
+        #if os(watchOS)
+        updateCrownTimeout()
+        #endif
         guard chartCanAutoScroll else { return }
 
         #if os(watchOS)
@@ -577,11 +596,16 @@ class MainViewModel: ObservableObject, Identifiable {
         cancelChartAutoScroll()
         skScene.stopMovingToLatestValue()
         #if os(watchOS)
+        crownTimeout?.cancel()
+        crownTimeout = nil
         appearanceRefresh.cancel()
         #endif
     }
 
     func chartInteractionDidChange() {
+        #if os(watchOS)
+        updateCrownTimeout()
+        #endif
         chartAutoScrollPolicy.recordInteraction()
         skScene.stopMovingToLatestValue()
         reconcileChartAutoScroll()
@@ -603,6 +627,9 @@ class MainViewModel: ObservableObject, Identifiable {
         cancelChartAutoScroll()
         guard chartCanAutoScroll else { return }
 
+        #if os(watchOS)
+        guard crownMode != .select else { return }
+        #endif
         let remainingDelay = chartAutoScrollPolicy.remainingDelay(at: date)
         guard remainingDelay > 0 else {
             skScene.moveToLatestValue(animated: true)

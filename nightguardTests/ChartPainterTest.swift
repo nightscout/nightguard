@@ -234,6 +234,40 @@ class ChartPainterTest: XCTestCase {
         XCTAssertFalse(frame.intersects(CGRect(x: 73, y: 49.5, width: 16, height: 16)))
     }
 
+    func testCrownSelectionTracksHistoryAcrossRepaintsAndClampsAtBothEnds() {
+        let start = Date().addingTimeInterval(-7200).timeIntervalSince1970 * 1000
+        let readings = (0...13).map { index in
+            BloodSugar(value: 120, timestamp: start + Double(index) * 300000,
+                       isMeteredBloodGlucoseValue: false, arrow: "-")
+        }
+        let scene = ChartScene(size: CGSize(width: 200, height: 115), newCanvasWidth: 1200,
+                               useContrastfulColors: false, showYesterdaysBgs: false)
+        func paint(_ count: Int) {
+            scene.paintChart([Array(readings.prefix(count)), []], newCanvasWidth: 1200,
+                             maxYDisplayValue: 350, moveToLatestValue: false, displayDaysLegend: false,
+                             useConstrastfulColors: false, showYesterdaysBgs: false)
+        }
+        paint(13)
+        scene.chartNode.position.x = -500
+        scene.beginCrownSelection()
+        XCTAssertEqual(scene.selectedBloodSugar?.timestamp, readings[6].timestamp)
+        XCTAssertEqual(scene.chartNode.position.x, -500)
+        scene.moveSelection(by: -1)
+        XCTAssertEqual(scene.chartNode.position.x, -460, accuracy: 0.01)
+        paint(14)
+        XCTAssertEqual(scene.selectedBloodSugar?.timestamp, readings[5].timestamp)
+        XCTAssertEqual(scene.chartNode.position.x + 1200 * 5 / 13, 40, accuracy: 0.01)
+        scene.moveSelection(by: 2)
+        XCTAssertEqual(scene.chartNode.position.x + 1200 * 7 / 13, 160, accuracy: 0.01)
+        scene.moveSelection(by: -50)
+        XCTAssertEqual(scene.chartNode.position.x, 0)
+        scene.moveSelection(by: 50)
+        XCTAssertEqual(scene.chartNode.position.x, -1000)
+        scene.deactivateSelection()
+        paint(14)
+        XCTAssertFalse(scene.isSelecting)
+    }
+
     func testChartSelectionChoosesNearestBloodSugar() {
         let firstTimestamp = Date().addingTimeInterval(-600).timeIntervalSince1970 * 1000
         let secondTimestamp = Date().addingTimeInterval(-300).timeIntervalSince1970 * 1000
