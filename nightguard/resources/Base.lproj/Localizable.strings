@@ -902,7 +902,7 @@
 "News.Christmas2026.Message" = "Thank you for supporting the app! To give something back this Christmas, use the code “XMASPRO26” for one free month of Pro or “XMASMAX26” for a Max subscription at a significantly reduced price.";
 "News.Christmas2026.RedeemPro" = "Redeem Pro offer";
 "News.Christmas2026.RedeemMax" = "Redeem Max offer";
-"News.Confirm" = "Mark as read";
-"News.CloseForNow" = "Close for now";
+"News.Confirm" = "No Thanks";
+"News.CloseForNow" = "Remind me later";
 
 "Stale reading" = "Stale reading";

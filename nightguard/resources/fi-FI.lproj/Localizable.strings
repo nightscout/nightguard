@@ -945,7 +945,7 @@
 "News.Christmas2026.Message" = "Kiitos, että tuet sovellusta! Joulukiitoksena saat koodilla ”XMASPRO26” kuukauden Pro-tilausta ilmaiseksi ja koodilla ”XMASMAX26” Max-tilauksen huomattavasti alennettuun hintaan.";
 "News.Christmas2026.RedeemPro" = "Lunasta Pro-tarjous";
 "News.Christmas2026.RedeemMax" = "Lunasta Max-tarjous";
-"News.Confirm" = "Merkitse luetuksi";
-"News.CloseForNow" = "Sulje toistaiseksi";
+"News.Confirm" = "Ei kiitos";
+"News.CloseForNow" = "Muistuta myöhemmin";
 
 "Stale reading" = "Vanhentunut arvo";

@@ -346,7 +346,7 @@ struct PrefsView: View {
 }
 
 struct NewsAlert: ViewModifier {
-    private static let currentEdition = "christmas-2026"
+    private static let currentEdition = "christmas-2026-reminder"
     private static let confirmationKey = "confirmedNewsEdition"
 
     static var hasUnreadNews: Bool {
@@ -357,23 +357,85 @@ struct NewsAlert: ViewModifier {
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
-        content.alert("News", isPresented: $isPresented) {
-            Button("News.Christmas2026.RedeemPro") {
-                openURL(redemptionURL(code: "XMASPRO26"))
+        content
+            .accessibilityHidden(isPresented)
+            .overlay {
+                if isPresented {
+                    ZStack {
+                        Color.black.opacity(0.5)
+                            .ignoresSafeArea()
+
+                        VStack(spacing: 0) {
+                            VStack(spacing: 8) {
+                                Text("News")
+                                    .font(.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .padding(.horizontal, 44)
+                                    .overlay(alignment: .trailing) {
+                                        NewsCloseButton(isPresented: $isPresented)
+                                            .frame(width: 44, height: 44)
+                                    }
+                                Text("News.Christmas2026.Message")
+                                    .font(.subheadline)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .padding(20)
+
+                            newsButton("News.Christmas2026.RedeemPro", color: .blue) {
+                                openURL(redemptionURL(code: "XMASPRO26"))
+                            }
+                            newsButton("News.Christmas2026.RedeemMax", color: .blue) {
+                                openURL(redemptionURL(code: "XMASMAX26"))
+                            }
+                            newsButton("News.Confirm", color: .nightguardAccent) {
+                                UserDefaults.standard.set(Self.currentEdition, forKey: Self.confirmationKey)
+                            }
+                            newsButton("News.CloseForNow", color: .nightguardAccent) {}
+                        }
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                        .frame(maxWidth: 340)
+                        .padding(20)
+                        .accessibilityAddTraits(.isModal)
+                    }
+                }
             }
-            Button("News.Christmas2026.RedeemMax") {
-                openURL(redemptionURL(code: "XMASMAX26"))
+    }
+
+    private func newsButton(_ title: LocalizedStringKey, color: Color, action: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button {
+                isPresented = false
+                action()
+            } label: {
+                Text(title)
+                    .foregroundStyle(color)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
             }
-            Button("News.Confirm") {
-                UserDefaults.standard.set(Self.currentEdition, forKey: Self.confirmationKey)
-            }
-            Button("News.CloseForNow", role: .cancel) {}
-        } message: {
-            Text("News.Christmas2026.Message")
+            .buttonStyle(.plain)
         }
     }
 
     private func redemptionURL(code: String) -> URL {
         URL(string: "https://apps.apple.com/redeem?ctx=offercodes&id=1116430352&code=\(code)")!
     }
+}
+
+private struct NewsCloseButton: UIViewRepresentable {
+    @Binding var isPresented: Bool
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .close)
+        button.accessibilityLabel = NSLocalizedString("News.CloseForNow", comment: "")
+        button.addAction(UIAction { _ in
+            isPresented = false
+        }, for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_ uiView: UIButton, context: Context) {}
 }

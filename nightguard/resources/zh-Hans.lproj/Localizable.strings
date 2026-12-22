@@ -970,7 +970,7 @@
 "News.Christmas2026.Message" = "感谢你对这款应用的支持！为了回馈大家，圣诞节期间使用优惠码「XMASPRO26」即可免费体验一个月的 Pro，使用「XMASMAX26」即可享受大幅折扣订阅 Max。";
 "News.Christmas2026.RedeemPro" = "兑换 Pro 优惠";
 "News.Christmas2026.RedeemMax" = "兑换 Max 优惠";
-"News.Confirm" = "标记为已读";
-"News.CloseForNow" = "暂时关闭";
+"News.Confirm" = "不用了，谢谢";
+"News.CloseForNow" = "稍后提醒我";
 
 "Stale reading" = "读数已过期";
