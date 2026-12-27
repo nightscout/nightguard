@@ -285,6 +285,22 @@ class NightscoutServiceTest: XCTestCase {
         XCTAssertEqual(paths.count, 2)
     }
 
+    func testFailedChangeLookupDoesNotReportAChange() {
+        UserDefaultsRepository.forceV1API.value = true
+        // Nothing listens on this port, so the request fails right away.
+        for url in ["http://127.0.0.1:9", ""] {
+            let originalURL = UserDefaultsRepository.baseUri.value
+            UserDefaultsRepository.baseUri.value = url
+            defer { UserDefaultsRepository.baseUri.value = originalURL }
+            let reported = expectation(description: "change reported for '\(url)'")
+            reported.isInverted = true
+            NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .sensorStart, daysToGoBackInTime: 14) { _ in
+                reported.fulfill()
+            }
+            wait(for: [reported], timeout: 2)
+        }
+    }
+
     func testForcedV1DisplayCompletesWithOneRequestForFreshStaleEmptyAndFailedResponses() throws {
         let restore = useTemporaryCredentials(url: "https://display.example.org", token: "")
         defer { restore() }

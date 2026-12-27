@@ -1880,11 +1880,11 @@ class NightscoutService {
         }
     }
     
-    /* Reads the treatment record for the last cannula change, sensor change and battery age */
+    /* Reads the treatment record for the last cannula change, sensor change and battery age.
+       The resultHandler is only called if a treatment was found. */
     @discardableResult
     func readLastTreatementEventTimestamp(eventType : EventType, daysToGoBackInTime : Int, resultHandler : @escaping (Date) -> Void) -> NightscoutTask? {
         guard !UserDefaultsRepository.baseUri.value.isEmpty else {
-            resultHandler(Date())
             return nil
         }
         let daysBackInTime = Calendar.current.date(
@@ -1910,7 +1910,6 @@ class NightscoutService {
                   let treatments = try? JSONSerialization.jsonObject(with: response.0) as? [[String: Any]],
                   let treatment = treatments.first else {
                 AppLogger.singleton.warning("NightscoutService: no \(eventType.rawValue) treatment was returned", category: .nightscout)
-                dispatchOnMain { resultHandler(Date()) }
                 return
             }
             let cutoff = daysBackInTime.timeIntervalSince1970 * 1000
@@ -1919,18 +1918,10 @@ class NightscoutService {
                     "NightscoutService: \(eventType.rawValue) result was outside the requested time range",
                     category: .nightscout
                 )
-                dispatchOnMain { resultHandler(Date()) }
                 return
             }
 
-            let date: Date
-            if let createdAt = treatment["created_at"] as? String {
-                date = Date.fromIsoString(isoTime: createdAt)
-            } else if let timestamp = self.timestampMillis(treatment["date"]) {
-                date = Date(timeIntervalSince1970: timestamp / 1000)
-            } else {
-                date = Date()
-            }
+            let date = Date(timeIntervalSince1970: createdAt / 1000)
             dispatchOnMain { resultHandler(date) }
         }
     }
