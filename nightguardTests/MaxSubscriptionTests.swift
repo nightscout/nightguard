@@ -233,5 +233,99 @@ final class MaxSubscriptionTests: XCTestCase {
         XCTAssertFalse(UserDefaultsRepository.watchProAccessAvailable.value)
     }
 
+    func testMaxPurchaseRetriesEmptyEntitlementsBeforeRegularRefresh() async {
+        let previous = UserDefaultsRepository.watchProAccessAvailable.value
+        defer { UserDefaultsRepository.watchProAccessAvailable.value = previous }
+        let active = transaction()
+        var reads = 0
+        let manager = PurchaseManager(defaults: defaults, now: { self.date },
+            readMaxTransactions: {
+                reads += 1
+                return reads == 1 ? [] : [active]
+            }, proValidation: { $0(false) })
+        let done = expectation(description: "Delayed Max entitlement verified")
+        manager.validateReceipt(afterMaxPurchase: true) { _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertEqual(reads, 2)
+        XCTAssertTrue(manager.isMaxAccessAvailable)
+        XCTAssertEqual(MaxSubscriptionCache.load(from: defaults)?.transactionID, active.transactionID)
+    }
+
+    func testVerifiedMaxRestoreSucceedsWhenProReceiptIsUnavailable() async {
+        let previous = UserDefaultsRepository.watchProAccessAvailable.value
+        defer { UserDefaultsRepository.watchProAccessAvailable.value = previous }
+        let active = transaction()
+        let manager = PurchaseManager(defaults: defaults, now: { self.date },
+            readMaxTransactions: { [active] }, proValidation: { $0(nil) })
+        let done = expectation(description: "Restore completed")
+        manager.validateReceipt { succeeded in
+            XCTAssertTrue(succeeded)
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertTrue(manager.isMaxAccessAvailable)
+    }
+
+    func testDelayedRenewalNeverLocksWatch() async {
+        let watch = UserDefaultsRepository.watchProAccessAvailable
+        let previous = watch.value
+        defer { watch.value = previous }
+        var results = [transaction(lifetime: 60)]
+        let manager = PurchaseManager(defaults: defaults, now: { self.date }, readMaxTransactions: { results })
+        await manager.refreshMaxStatusIfNeeded()
+        var changes: [Bool] = []
+        let token = watch.observeChanges { changes.append($0) }
+        defer { token.cancel() }
+        date = date.addingTimeInterval(61)
+        results = []
+        await manager.refreshMaxStatusIfNeeded(force: true)
+        XCTAssertFalse(manager.isMaxAccessAvailable)
+        XCTAssertTrue(watch.value)
+        XCTAssertNotNil(manager.watchRenewalTask)
+        results = [transaction(id: "2")]
+        await manager.watchRenewalTask?.value
+        XCTAssertTrue(manager.isMaxAccessAvailable)
+        XCTAssertTrue(watch.value)
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertNil(manager.watchRenewalTask)
+    }
+
+    func testExpiredMaxLocksWatchAfterThreeRetries() async {
+        let watch = UserDefaultsRepository.watchProAccessAvailable
+        let previous = watch.value
+        defer { watch.value = previous }
+        var reads = 0
+        let active = transaction(lifetime: 60)
+        let manager = PurchaseManager(defaults: defaults, now: { self.date }, readMaxTransactions: {
+            reads += 1
+            return reads == 1 ? [active] : []
+        })
+        await manager.refreshMaxStatusIfNeeded()
+        date = date.addingTimeInterval(61)
+        await manager.refreshMaxStatusIfNeeded(force: true)
+        XCTAssertTrue(watch.value)
+        await manager.watchRenewalTask?.value
+        XCTAssertEqual(reads, 5)
+        XCTAssertNil(manager.watchRenewalTask)
+        XCTAssertFalse(watch.value)
+    }
+
+    func testRevocationCancelsPendingWatchRecheck() async {
+        let watch = UserDefaultsRepository.watchProAccessAvailable
+        let previous = watch.value
+        defer { watch.value = previous }
+        var results = [transaction(lifetime: 60)]
+        let manager = PurchaseManager(defaults: defaults, now: { self.date }, readMaxTransactions: { results })
+        await manager.refreshMaxStatusIfNeeded()
+        date = date.addingTimeInterval(61)
+        results = []
+        await manager.refreshMaxStatusIfNeeded(force: true)
+        XCTAssertNotNil(manager.watchRenewalTask)
+        results = [transaction(revoked: true)]
+        await manager.refreshMaxStatusIfNeeded(force: true)
+        XCTAssertNil(manager.watchRenewalTask)
+        XCTAssertFalse(watch.value)
+    }
+
     private enum TestError: Error { case offline }
 }

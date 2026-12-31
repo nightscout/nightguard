@@ -42,6 +42,8 @@ final class MaxSubscriptionMonitor {
     private(set) var transaction: MaxSubscriptionTransaction?
     private(set) var hasResolvedStatus = false
     private(set) var lastCheckFailed = false
+    private(set) var expiredTransactionID: String?
+    private(set) var invalidatedIDs = Set<String>()
     private(set) var lastCheckedAt: Date?
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
@@ -77,9 +79,14 @@ final class MaxSubscriptionMonitor {
         let task = Task { @MainActor in
             repeat {
                 self.refreshAgain = false
+                let previous = self.cache
+                self.invalidatedIDs.removeAll()
                 do {
                     let transactions = try await self.readTransactions()
                     let checkedAt = self.now()
+                    self.invalidatedIDs = Set(transactions.filter {
+                        $0.productID == MaxSubscriptionTransaction.productID && ($0.revoked || $0.upgraded)
+                    }.map { $0.transactionID })
                     self.transaction = transactions.filter { $0.isActive(at: checkedAt) }
                         .max { ($0.expiresAt ?? .distantPast) < ($1.expiresAt ?? .distantPast) }
                     self.cache = self.transaction.flatMap { transaction in
@@ -100,6 +107,7 @@ final class MaxSubscriptionMonitor {
                     self.hasResolvedStatus = self.hasResolvedStatus || self.cache != nil
                     self.lastCheckFailed = true
                 }
+                self.expiredTransactionID = previous.flatMap { $0.isActive(at: self.now()) ? nil : $0.transactionID }
                 self.lastCheckedAt = self.now()
                 self.didRefresh()
             } while self.refreshAgain

@@ -153,6 +153,11 @@ struct PrefsView: View {
             .modifier(NewsAlert(isPresented: $showNews))
             .navigationTitle("Preferences")
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                if !purchaseManager.isMaxAccessAvailable {
+                    await purchaseManager.refreshMaxStatusIfNeeded(force: true)
+                }
+            }
             .onAppear {
                 loadCurrentValues()
             }

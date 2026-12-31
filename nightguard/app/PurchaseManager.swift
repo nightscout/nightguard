@@ -16,7 +16,7 @@ class PurchaseManager: NSObject, ObservableObject {
     static let shared = PurchaseManager(defaults: .standard, observeStoreKit: true)
     
     let proProductIdentifier = "app.hermanns.nightguard.pro"
-    let maxProductIdentifier = "app.hermanns.nightguard.max"
+    let maxProductIdentifier = MaxSubscriptionTransaction.productID
     
     private var sharedSecret: String {
         guard let filePath = Bundle.main.path(forResource: ".env", ofType: nil) else {
@@ -78,6 +78,9 @@ class PurchaseManager: NSObject, ObservableObject {
     
     private var isRestoring = false
     private var maxUpdatesTask: Task<Void, Never>?
+    @MainActor private(set) var watchRenewalTask: Task<Void, Never>?
+    @MainActor private var pendingWatchTransactionID: String?
+    @MainActor private var invalidatedUpdateID: String?
     private var maxRefreshTimer: Timer?
     private let purchaseDefaults: UserDefaults
     private let maxClock: () -> Date
@@ -99,6 +102,7 @@ class PurchaseManager: NSObject, ObservableObject {
     private func handleMaxRefresh() {
         isMaxStatusResolved = maxMonitor.hasResolvedStatus
         nextMaxRefreshAt = maxMonitor.lastCheckedAt?.addingTimeInterval(MaxSubscriptionMonitor.refreshInterval)
+        checkWatchRenewal()
         updateSubscriptionStatus(maxActive: maxMonitor.isActive)
         #if os(iOS) && MAIN_APP
         if maxMonitor.lastCheckFailed {
@@ -107,9 +111,44 @@ class PurchaseManager: NSObject, ObservableObject {
         #endif
     }
 
+    // Only defer a Watch downgrade. The phone and registration service continue
+    // to use the current entitlement and never reuse an expired transaction.
     @MainActor
-    func refreshMaxStatusIfNeeded() async {
-        await maxMonitor.refresh()
+    private func checkWatchRenewal() {
+        guard let id = pendingWatchTransactionID ?? maxMonitor.expiredTransactionID else { return }
+        if maxMonitor.isActive || maxMonitor.invalidatedIDs.contains(id) || invalidatedUpdateID == id {
+            #if os(iOS) && MAIN_APP
+            if watchRenewalTask != nil && maxMonitor.isActive {
+                AppLogger.singleton.info("Max renewal verified during Watch recheck", category: .backgroundUpdates)
+            }
+            #endif
+            watchRenewalTask?.cancel()
+            watchRenewalTask = nil
+            pendingWatchTransactionID = nil
+            return
+        }
+        guard watchRenewalTask == nil, UserDefaultsRepository.watchProAccessAvailable.value else { return }
+        pendingWatchTransactionID = id
+        #if os(iOS) && MAIN_APP
+        AppLogger.singleton.info("Max expired, checking for renewal before locking Watch features", category: .backgroundUpdates)
+        #endif
+        watchRenewalTask = Task { @MainActor [weak self] in
+            for delay in [1, 2, 4] {
+                do { try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
+                await self.maxMonitor.refresh(force: true)
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.pendingWatchTransactionID = nil
+            self.watchRenewalTask = nil
+            UserDefaultsRepository.watchProAccessAvailable.value = self.hasProFeatureAccess
+        }
+    }
+
+    @MainActor
+    func refreshMaxStatusIfNeeded(force: Bool = false) async {
+        await maxMonitor.refresh(force: force)
     }
 
     @MainActor
@@ -142,6 +181,10 @@ class PurchaseManager: NSObject, ObservableObject {
             for await result in Transaction.updates {
                 guard !Task.isCancelled else { break }
                 guard result.unsafePayloadValue.productID == MaxSubscriptionTransaction.productID else { continue }
+                // Revoked transactions can disappear from currentEntitlements.
+                if case .verified(let transaction) = result, transaction.revocationDate != nil || transaction.isUpgraded {
+                    self?.invalidatedUpdateID = String(transaction.id)
+                }
                 await self?.maxMonitor.refresh(force: true)
                 // SKPaymentQueue remains responsible for finishing purchases.
             }
@@ -225,7 +268,7 @@ class PurchaseManager: NSObject, ObservableObject {
             purchaseDefaults.set(maxActive, forKey: maxProductIdentifier)
         }
         // Do not revoke Watch access because the initial Max check is still pending.
-        if isMaxStatusResolved || hasProFeatureAccess {
+        if (isMaxStatusResolved && watchRenewalTask == nil) || hasProFeatureAccess {
             UserDefaultsRepository.watchProAccessAvailable.value = hasProFeatureAccess
         }
         if hadProFeatureAccess != hasProFeatureAccess {
@@ -254,14 +297,32 @@ class PurchaseManager: NSObject, ObservableObject {
     
     // MARK: - Receipt Validation
     
-    func validateReceipt(completion: ((Bool) -> Void)? = nil) {
+    func validateReceipt(afterMaxPurchase: Bool = false, completion: ((Bool) -> Void)? = nil) {
         Task { @MainActor in
-            let maxRefresh = Task { @MainActor in await self.maxMonitor.refresh(force: true) }
+            let maxRefresh = Task { @MainActor in
+                await self.maxMonitor.refresh(force: true)
+                // The payment queue can report a purchase before currentEntitlements
+                // reflects it. Only a verified StoreKit result can unlock Max.
+                guard afterMaxPurchase, self.watchRenewalTask == nil else { return }
+                for delay in [1, 2, 4] {
+                    guard !self.maxMonitor.isActive else { return }
+                    do { try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000) }
+                    catch { return }
+                    guard !self.maxMonitor.isActive else { return }
+                    await self.maxMonitor.refresh(force: true)
+                }
+                #if os(iOS) && MAIN_APP
+                if !self.maxMonitor.isActive && !self.maxMonitor.lastCheckFailed {
+                    AppLogger.singleton.warning("No active Max entitlement after purchase and retries", category: .backgroundUpdates)
+                }
+                #endif
+            }
             validateProReceipt { proActive in
                 Task { @MainActor in
                     await maxRefresh.value
                     if let proActive { self.updateSubscriptionStatus(proActive: proActive) }
-                    completion?(proActive == true || (proActive != nil && !self.maxMonitor.lastCheckFailed))
+                    completion?(proActive == true || (!self.maxMonitor.lastCheckFailed &&
+                        (proActive != nil || self.maxMonitor.isActive)))
                 }
             }
         }
@@ -375,7 +436,7 @@ extension PurchaseManager: SKPaymentTransactionObserver {
             switch transaction.transactionState {
             case .purchased:
                 SKPaymentQueue.default().finishTransaction(transaction)
-                validateReceipt() // Validate to unlock
+                validateReceipt(afterMaxPurchase: transaction.payment.productIdentifier == maxProductIdentifier)
             case .restored:
                 SKPaymentQueue.default().finishTransaction(transaction)
                 if !isRestoring { validateReceipt() }
