@@ -52,16 +52,16 @@ struct MainView: View {
         }
     }
 
-    private func selectReading(at location: CGPoint, chartWidth: CGFloat) {
+    private func toggleSelection(at location: CGPoint, chartWidth: CGFloat) {
         guard UserDefaultsRepository.watchProAccessAvailable.value, chartWidth > 0 else { return }
 
         let scene = viewModel.skScene
         selectionRemainder = 0
-        let sceneX = location.x / chartWidth * scene.size.width
         viewModel.chartInteractionDidChange()
         if scene.isSelecting {
-            scene.moveSelection(toSceneX: sceneX)
+            scene.deactivateSelection()
         } else {
+            let sceneX = location.x / chartWidth * scene.size.width
             scene.activateSelection(atSceneX: sceneX)
         }
     }
@@ -184,7 +184,7 @@ struct MainView: View {
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .contentShape(Rectangle())
                                 .onTapGesture(coordinateSpace: .local) { location in
-                                    selectReading(at: location, chartWidth: geometry.size.width)
+                                    toggleSelection(at: location, chartWidth: geometry.size.width)
                                 }
                                 .focusable(true)
                                 .digitalCrownRotation(
