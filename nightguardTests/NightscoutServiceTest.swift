@@ -285,20 +285,56 @@ class NightscoutServiceTest: XCTestCase {
         XCTAssertEqual(paths.count, 2)
     }
 
-    func testFailedChangeLookupDoesNotReportAChange() {
+    func testChangeLookupOnlyReturnsValidRecentTreatments() {
+        let restore = useTemporaryCredentials(url: "https://changes.example.org", token: "")
+        defer { restore() }
         UserDefaultsRepository.forceV1API.value = true
-        // Nothing listens on this port, so the request fails right away.
-        for url in ["http://127.0.0.1:9", ""] {
-            let originalURL = UserDefaultsRepository.baseUri.value
-            UserDefaultsRepository.baseUri.value = url
-            defer { UserDefaultsRepository.baseUri.value = originalURL }
-            let reported = expectation(description: "change reported for '\(url)'")
-            reported.isInverted = true
-            NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .sensorStart, daysToGoBackInTime: 14) { _ in
-                reported.fulfill()
-            }
-            wait(for: [reported], timeout: 2)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NightscoutMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer {
+            session.invalidateAndCancel()
+            NightscoutMockURLProtocol.handler = nil
         }
+        let client = NightscoutAPIClient(session: session)
+        let recent = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 3600)
+        let iso = ISO8601DateFormatter().string(from: recent)
+        let millis = Int64(recent.timeIntervalSince1970 * 1000)
+        let cases: [(String?, Date?)] = [
+            (nil, nil),
+            ("[]", nil),
+            (#"[{"created_at":"invalid"}]"#, nil),
+            (#"[{"created_at":"2000-01-01T00:00:00Z"}]"#, nil),
+            (#"[{"created_at":"\#(iso)"}]"#, recent),
+            (#"[{"mills":\#(millis)}]"#, recent),
+            (#"[{"date":\#(millis)}]"#, recent)
+        ]
+        for (body, expected) in cases {
+            NightscoutMockURLProtocol.handler = { request in
+                guard let body else { throw URLError(.notConnectedToInternet) }
+                let url = try XCTUnwrap(request.url)
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (response, Data(body.utf8))
+            }
+            let done = expectation(description: body ?? "transport failure")
+            NightscoutService.singleton.readLastTreatementEventTimestamp(
+                eventType: .sensorStart, daysToGoBackInTime: 14, client: client
+            ) { date in
+                XCTAssertEqual(date, expected, body ?? "transport failure")
+                done.fulfill()
+            }
+            wait(for: [done], timeout: 2)
+        }
+
+        UserDefaultsRepository.baseUri.value = ""
+        let missingURL = expectation(description: "missing URL")
+        NightscoutService.singleton.readLastTreatementEventTimestamp(
+            eventType: .sensorStart, daysToGoBackInTime: 14, client: client
+        ) { date in
+            XCTAssertNil(date)
+            missingURL.fulfill()
+        }
+        wait(for: [missingURL], timeout: 2)
     }
 
     func testForcedV1DisplayCompletesWithOneRequestForFreshStaleEmptyAndFailedResponses() throws {

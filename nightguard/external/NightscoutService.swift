@@ -1405,7 +1405,7 @@ class NightscoutService {
     /// `date`/`mills` fields as a compatibility fallback.
     private func treatmentCreatedAtTimestampMillis(_ treatment: [String: Any]) -> Double? {
         if let createdAt = treatment["created_at"] as? String, !createdAt.isEmpty {
-            return Double.fromIsoString(isoTime: createdAt)
+            return timestampMillis(createdAt)
         }
         return doubleValue(treatment["mills"]) ?? timestampMillis(treatment["date"])
     }
@@ -1881,10 +1881,11 @@ class NightscoutService {
     }
     
     /* Reads the treatment record for the last cannula change, sensor change and battery age.
-       The resultHandler is only called if a treatment was found. */
+       A nil result leaves the cached change and reminder intact. */
     @discardableResult
-    func readLastTreatementEventTimestamp(eventType : EventType, daysToGoBackInTime : Int, resultHandler : @escaping (Date) -> Void) -> NightscoutTask? {
+    func readLastTreatementEventTimestamp(eventType : EventType, daysToGoBackInTime : Int, client: NightscoutAPIClient = .shared, resultHandler : @escaping (Date?) -> Void) -> NightscoutTask? {
         guard !UserDefaultsRepository.baseUri.value.isEmpty else {
+            dispatchOnMain { resultHandler(nil) }
             return nil
         }
         let daysBackInTime = Calendar.current.date(
@@ -1895,7 +1896,7 @@ class NightscoutService {
             "count" : "1"
         ]
 
-        return NightscoutAPIClient.shared.requestV3(
+        return client.requestV3(
             path: "api/v3/treatments",
             query: [
                 "eventType$eq": eventType.rawValue,
@@ -1910,14 +1911,16 @@ class NightscoutService {
                   let treatments = try? JSONSerialization.jsonObject(with: response.0) as? [[String: Any]],
                   let treatment = treatments.first else {
                 AppLogger.singleton.warning("NightscoutService: no \(eventType.rawValue) treatment was returned", category: .nightscout)
+                dispatchOnMain { resultHandler(nil) }
                 return
             }
             let cutoff = daysBackInTime.timeIntervalSince1970 * 1000
-            guard let createdAt = self.treatmentCreatedAtTimestampMillis(treatment), createdAt >= cutoff else {
+            guard let createdAt = self.treatmentCreatedAtTimestampMillis(treatment), createdAt.isFinite, createdAt >= cutoff else {
                 AppLogger.singleton.warning(
                     "NightscoutService: \(eventType.rawValue) result was outside the requested time range",
                     category: .nightscout
                 )
+                dispatchOnMain { resultHandler(nil) }
                 return
             }
 

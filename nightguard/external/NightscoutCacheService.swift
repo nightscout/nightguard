@@ -114,7 +114,8 @@ class NightscoutCacheService: NSObject {
     
     func getCannulaChangeTime() -> Date {
         
-        NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .cannulaChange, daysToGoBackInTime: 5, resultHandler: { (cannulaChangeTime: Date) in
+        NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .cannulaChange, daysToGoBackInTime: 5, resultHandler: { (cannulaChangeTime: Date?) in
+            guard let cannulaChangeTime else { return }
             let oldDate = NightscoutDataRepository.singleton.loadCannulaChangeTime()
             if abs(cannulaChangeTime.timeIntervalSince(oldDate)) > 1 {
                 NightscoutDataRepository.singleton.storeCannulaChangeTime(cannulaChangeTime: cannulaChangeTime)
@@ -126,7 +127,8 @@ class NightscoutCacheService: NSObject {
     }
     
     func getSensorChangeTime() -> Date {
-        NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .sensorStart, daysToGoBackInTime: 14, resultHandler: { (sensorChangeTime: Date) in
+        NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .sensorStart, daysToGoBackInTime: 14, resultHandler: { (sensorChangeTime: Date?) in
+            guard let sensorChangeTime else { return }
             let oldDate = NightscoutDataRepository.singleton.loadSensorChangeTime()
             if abs(sensorChangeTime.timeIntervalSince(oldDate)) > 1 {
                 NightscoutDataRepository.singleton.storeSensorChangeTime(sensorChangeTime: sensorChangeTime)
@@ -137,7 +139,8 @@ class NightscoutCacheService: NSObject {
     }
     
     func getPumpBatteryChangeTime() ->  Date {
-        NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .pumpBatteryChange, daysToGoBackInTime: 40, resultHandler: { (batteryChangeTime: Date) in
+        NightscoutService.singleton.readLastTreatementEventTimestamp(eventType: .pumpBatteryChange, daysToGoBackInTime: 40, resultHandler: { (batteryChangeTime: Date?) in
+            guard let batteryChangeTime else { return }
             let oldDate = NightscoutDataRepository.singleton.loadBatteryChangeTime()
             if abs(batteryChangeTime.timeIntervalSince(oldDate)) > 1 {
                 NightscoutDataRepository.singleton.storeBatteryChangeTime(batteryChangeTime: batteryChangeTime)
