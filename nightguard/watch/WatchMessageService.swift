@@ -14,6 +14,8 @@ class WatchMessageService: NSObject {
     
     static let singleton = WatchMessageService()
     
+    var onConnectionReady: (() -> Void)?
+
     // send a message to paired device
     func send(message: WatchMessage, replyHandler: (([String : Any]) -> Void)? = nil) {
         var dictionary = message.dictionary
@@ -125,7 +127,14 @@ extension WatchMessageService: WCSessionDelegate {
     }
     
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        guard activationState == .activated else { return }
         received(session.receivedApplicationContext)
+        dispatchOnMain { self.onConnectionReady?() }
+    }
+
+    func sessionReachabilityDidChange(_ session: WCSession) {
+        guard session.activationState == .activated, session.isReachable else { return }
+        dispatchOnMain { self.onConnectionReady?() }
     }
     
     /** Called on the delegate of the receiver. Will be called on startup if an applicationContext is available. */

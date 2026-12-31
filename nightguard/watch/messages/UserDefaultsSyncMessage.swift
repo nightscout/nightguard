@@ -19,11 +19,8 @@ class UserDefaultSyncMessage: WatchMessage {
     }
     
     init() {
-        var dictionary = [String: Any]()
-        UserDefaultsValueGroups.values(from: UserDefaultsValueGroups.GroupNames.watchSync)?.forEach { value in
-            dictionary[value.key] = value.anyValue
-        }
-        
+        var dictionary = UserDefaultsRepository.watchSyncSettings()
+
         // add the last watch sync update id also in the dictionary
         dictionary[UserDefaultsRepository.lastWatchSyncUpdateId.key] = UserDefaultsRepository.lastWatchSyncUpdateId.anyValue
         dictionary[Self.nightscoutTokenKey] = UserDefaultsRepository.nightscoutToken

@@ -119,7 +119,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             self?.window?.rootViewController?.handleQuickSnooze(option: UserDefaultsRepository.volumeKeysOnAlertSnoozeOption.value)
         }
         
-        activateWatchConnectivity()
         return true
     }
 
@@ -157,6 +156,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         UserDefaultsRepository.initializeSyncValues()
         AlarmRule.initializeSyncValues()
+        activateWatchConnectivity()
         applyInitialLocalAudioSuppressionIfNeeded(application: application, launchOptions: launchOptions)
 
         // Initialize the stored UserDefaultsData
@@ -247,9 +247,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func activateWatchConnectivity() {
         if WCSession.isSupported() {
-            session = WCSession.default
-        
             handleWatchMessages()
+            session = WCSession.default
         }
     }
     

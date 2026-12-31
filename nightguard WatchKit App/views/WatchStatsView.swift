@@ -21,9 +21,8 @@ struct WatchStatsView: View {
         GridItem(.flexible(), spacing: 8)
     ]
 
-    private var isProAvailable: Bool {
-        UserDefaultsRepository.watchProAccessAvailable.value
-    }
+    @AppStorage(UserDefaultsRepository.watchProAccessAvailable.key, store: AppGroupPreferences.defaults)
+    private var isProAvailable = false
 
     private var a1cPages: [WatchStatsPage] {
         [

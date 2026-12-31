@@ -49,9 +49,12 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate {
 
     func activateWatchConnectivity() {
         if WCSession.isSupported() {
-            session = WCSession.default
-         
             handleWatchMessages()
+            WatchMessageService.singleton.onConnectionReady = {
+                print("Requesting Watch settings after connection became available")
+                WatchSyncRequestMessage().send()
+            }
+            session = WCSession.default
         }
     }
     
@@ -93,6 +96,10 @@ class ExtensionDelegate: NSObject, WKApplicationDelegate {
                 if let anyValue = message.dictionary[value.key] {
                     value.anyValue = anyValue
                 }
+            }
+
+            if updatedKeys.contains(UserDefaultsRepository.watchProAccessAvailable.key) {
+                print("Watch Pro/Max access changed to \(UserDefaultsRepository.watchProAccessAvailable.value)")
             }
 
             if let token = message.dictionary[UserDefaultSyncMessage.nightscoutTokenKey] as? String {

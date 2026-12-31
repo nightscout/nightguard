@@ -13,7 +13,8 @@ import Combine
 struct MainView: View {
     
     @State var crownValue = 0.0
-    @State var oldCrownValue = 0.0
+    @State private var selectionRemainder = 0.0
+    private let crownStep = 15.0
     
     // update the ui every 15 seconds:
     let timer = Timer.publish(every: 15, on: .current, in: .common).autoconnect()
@@ -26,40 +27,36 @@ struct MainView: View {
         self.viewModel = mainViewModel
    }
 
-    fileprivate func scrollChart() {
-        let rotationDelta = oldCrownValue - crownValue
-        if abs(rotationDelta) > 1000 {
-            // the counter jumped from 0 to 1000 (or vice versa). Ignore this
-            oldCrownValue = crownValue
-            return
-        }
-        self.oldCrownValue = crownValue
-        guard rotationDelta != 0 else { return }
+    private func rotateCrown(from previous: Double, to current: Double) {
+        // Use the short distance when the continuous Crown wraps around.
+        let delta = (current - previous).remainder(dividingBy: 10000)
+        guard delta != 0, abs(delta) <= 1000 else { return }
 
         viewModel.chartInteractionDidChange()
-        viewModel.skScene.deactivateSelection()
-        viewModel.skScene.moveChart(-1 * rotationDelta)
-    }
-    
-    fileprivate func zoomChart() {
-        let rotationDelta = oldCrownValue - crownValue
-        if abs(rotationDelta) > 1000 {
-            // the counter jumped from 0 to 1000 (or vice versa). Ignore this
-            oldCrownValue = crownValue
+        let scene = viewModel.skScene
+        if scene.isSelecting {
+            let distance = selectionRemainder + delta
+            let steps = Int(distance / crownStep)
+            selectionRemainder = distance - Double(steps) * crownStep
+            if steps != 0 {
+                scene.moveSelection(by: steps)
+            }
             return
         }
-        self.oldCrownValue = crownValue
-        guard rotationDelta != 0 else { return }
 
-        viewModel.chartInteractionDidChange()
-        viewModel.skScene.deactivateSelection()
-        viewModel.skScene.scale(1 + CGFloat(-1 * rotationDelta / 500), keepScale: true)
+        switch viewModel.crownMode {
+        case .scroll:
+            scene.moveChart(delta)
+        case .zoom:
+            scene.scale(1 + CGFloat(delta / 500), keepScale: true)
+        }
     }
 
     private func selectReading(at location: CGPoint, chartWidth: CGFloat) {
         guard UserDefaultsRepository.watchProAccessAvailable.value, chartWidth > 0 else { return }
 
         let scene = viewModel.skScene
+        selectionRemainder = 0
         let sceneX = location.x / chartWidth * scene.size.width
         viewModel.chartInteractionDidChange()
         if scene.isSelecting {
@@ -194,18 +191,13 @@ struct MainView: View {
                                     $crownValue,
                                     from: 0,
                                     through: 10000,
-                                    by: 15,
+                                    by: crownStep,
                                     sensitivity: .high,
                                     isContinuous: true,
                                     isHapticFeedbackEnabled: true
                                 )
-                                .onReceive(Just(crownValue)) { _ in
-                                    switch viewModel.crownMode {
-                                    case .scroll:
-                                        scrollChart()
-                                    case .zoom:
-                                        zoomChart()
-                                    }
+                                .onChange(of: crownValue) { previous, current in
+                                    rotateCrown(from: previous, to: current)
                                 }
                         }
                         VStack() {
@@ -238,7 +230,7 @@ struct MainView: View {
                 viewModel.chartDidDisappear()
             }
             .onChange(of: viewModel.crownMode) { _, _ in
-                oldCrownValue = crownValue
+                viewModel.skScene.deactivateSelection()
             }
     }
 }

@@ -201,6 +201,8 @@ final class MaxSubscriptionTests: XCTestCase {
     }
 
     func testProReceiptCannotOverwriteMaxAndWatchFollowsCombinedAccess() async {
+        UserDefaultsRepository.initializeSyncValues()
+        let accessKey = UserDefaultsRepository.watchProAccessAvailable.key
         let previousWatchAccess = UserDefaultsRepository.watchProAccessAvailable.value
         defer { UserDefaultsRepository.watchProAccessAvailable.value = previousWatchAccess }
         var maxTransactions = [transaction()]
@@ -215,6 +217,7 @@ final class MaxSubscriptionTests: XCTestCase {
         XCTAssertFalse(manager.isProAccessAvailable)
         XCTAssertTrue(manager.hasProFeatureAccess)
         XCTAssertTrue(UserDefaultsRepository.watchProAccessAvailable.value)
+        XCTAssertEqual(UserDefaultsRepository.watchSyncSettings()[accessKey] as? Bool, true)
 
         maxTransactions = []
         proActive = true
@@ -224,6 +227,7 @@ final class MaxSubscriptionTests: XCTestCase {
         XCTAssertFalse(manager.isMaxAccessAvailable)
         XCTAssertTrue(manager.hasProFeatureAccess)
         XCTAssertTrue(UserDefaultsRepository.watchProAccessAvailable.value)
+        XCTAssertEqual(UserDefaultsRepository.watchSyncSettings()[accessKey] as? Bool, true)
 
         proActive = false
         let third = expectation(description: "Both subscriptions expired")
@@ -231,6 +235,7 @@ final class MaxSubscriptionTests: XCTestCase {
         await fulfillment(of: [third], timeout: 10)
         XCTAssertFalse(manager.hasProFeatureAccess)
         XCTAssertFalse(UserDefaultsRepository.watchProAccessAvailable.value)
+        XCTAssertEqual(UserDefaultsRepository.watchSyncSettings()[accessKey] as? Bool, false)
     }
 
     func testMaxPurchaseRetriesEmptyEntitlementsBeforeRegularRefresh() async {

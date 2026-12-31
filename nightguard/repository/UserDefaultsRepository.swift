@@ -492,6 +492,14 @@ class UserDefaultsRepository {
         return true
     }
 
+    static func watchSyncSettings() -> [String: Any] {
+        var dictionary = [String: Any]()
+        UserDefaultsValueGroups.values(from: UserDefaultsValueGroups.GroupNames.watchSync)?.forEach { value in
+            dictionary[value.key] = value.anyValue
+        }
+        return dictionary
+    }
+
     static func initializeSyncValues() {
         _ = baseUri
         _ = forceV1API
