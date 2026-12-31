@@ -113,11 +113,13 @@ struct PrefsView: View {
                     }
                 }
 
-                Section {
-                    Button {
-                        showNews = true
-                    } label: {
-                        Label("News", systemImage: "newspaper")
+                if NewsAlert.hasActiveNews {
+                    Section {
+                        Button {
+                            showNews = true
+                        } label: {
+                            Label("News", systemImage: "newspaper")
+                        }
                     }
                 }
 
@@ -346,21 +348,29 @@ struct PrefsView: View {
 }
 
 struct NewsAlert: ViewModifier {
-    private static let currentEdition = "christmas-2026-reminder"
+    // Set a new edition ID when publishing new content in this alert.
+    private static let currentEdition: String? = nil
     private static let confirmationKey = "confirmedNewsEdition"
 
+    static var hasActiveNews: Bool {
+        currentEdition != nil
+    }
+
     static var hasUnreadNews: Bool {
-        UserDefaults.standard.string(forKey: confirmationKey) != currentEdition
+        guard let currentEdition else { return false }
+        return UserDefaults.standard.string(forKey: confirmationKey) != currentEdition
     }
 
     @Binding var isPresented: Bool
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
+        let isShowingNews = isPresented && Self.hasActiveNews
+
         content
-            .accessibilityHidden(isPresented)
+            .accessibilityHidden(isShowingNews)
             .overlay {
-                if isPresented {
+                if isShowingNews {
                     ZStack {
                         Color.black.opacity(0.5)
                             .ignoresSafeArea()

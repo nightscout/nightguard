@@ -66,8 +66,6 @@ struct ActionButtonView: View {
             return NSLocalizedString("Crown Scrolls", comment: "Watch Action Button Menu")
         case .zoom:
             return NSLocalizedString("Crown Zooms", comment: "Watch Action Button Menu")
-        case .select:
-            return NSLocalizedString("Crown Selects", comment: "Watch Action Button Menu")
         }
     }
 
@@ -77,8 +75,6 @@ struct ActionButtonView: View {
             return "arrow.left.and.right"
         case .zoom:
             return "plus.magnifyingglass"
-        case .select:
-            return "scope"
         }
     }
 }

@@ -14,7 +14,6 @@ struct MainView: View {
     
     @State var crownValue = 0.0
     @State var oldCrownValue = 0.0
-    @State var lastSelectionMoveTime = Date.distantPast
     
     // update the ui every 15 seconds:
     let timer = Timer.publish(every: 15, on: .current, in: .common).autoconnect()
@@ -38,6 +37,7 @@ struct MainView: View {
         guard rotationDelta != 0 else { return }
 
         viewModel.chartInteractionDidChange()
+        viewModel.skScene.deactivateSelection()
         viewModel.skScene.moveChart(-1 * rotationDelta)
     }
     
@@ -52,30 +52,23 @@ struct MainView: View {
         guard rotationDelta != 0 else { return }
 
         viewModel.chartInteractionDidChange()
+        viewModel.skScene.deactivateSelection()
         viewModel.skScene.scale(1 + CGFloat(-1 * rotationDelta / 500), keepScale: true)
     }
 
-    fileprivate func selectChart() {
-        let rotationDelta = oldCrownValue - crownValue
-        if abs(rotationDelta) > 1000 {
-            oldCrownValue = crownValue
-            return
-        }
+    private func selectReading(at location: CGPoint, chartWidth: CGFloat) {
+        guard UserDefaultsRepository.watchProAccessAvailable.value, chartWidth > 0 else { return }
 
-        oldCrownValue = crownValue
-        guard rotationDelta != 0 else { return }
-
+        let scene = viewModel.skScene
+        let sceneX = location.x / chartWidth * scene.size.width
         viewModel.chartInteractionDidChange()
-
-        // Crown updates can arrive in a rapid burst. Keep every deliberate
-        // movement usable, while limiting how often the selected reading can
-        // advance during a fast turn.
-        let now = Date()
-        guard now.timeIntervalSince(lastSelectionMoveTime) >= 0.15 else { return }
-        lastSelectionMoveTime = now
-        viewModel.skScene.moveSelection(by: rotationDelta > 0 ? 1 : -1)
+        if scene.isSelecting {
+            scene.moveSelection(toSceneX: sceneX)
+        } else {
+            scene.activateSelection(atSceneX: sceneX)
+        }
     }
-    
+
     var body: some View {
         
             VStack() {
@@ -189,8 +182,13 @@ struct MainView: View {
                 }
                 VStack() {
                     ZStack(alignment: Alignment(horizontal: .center, vertical: .bottom), content: {
-                        if #available(watchOSApplicationExtension 7.0, *) {
+                        GeometryReader { geometry in
                             SpriteView(scene: viewModel.skScene)
+                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                .contentShape(Rectangle())
+                                .onTapGesture(coordinateSpace: .local) { location in
+                                    selectReading(at: location, chartWidth: geometry.size.width)
+                                }
                                 .focusable(true)
                                 .digitalCrownRotation(
                                     $crownValue,
@@ -201,14 +199,12 @@ struct MainView: View {
                                     isContinuous: true,
                                     isHapticFeedbackEnabled: true
                                 )
-                                .onReceive(Just(crownValue)) { output in
+                                .onReceive(Just(crownValue)) { _ in
                                     switch viewModel.crownMode {
                                     case .scroll:
                                         scrollChart()
                                     case .zoom:
                                         zoomChart()
-                                    case .select:
-                                        selectChart()
                                     }
                                 }
                         }
@@ -219,6 +215,7 @@ struct MainView: View {
                                 .foregroundColor(
                                     Color(UIColor.nightguardRed()))
                         }
+                        .allowsHitTesting(false)
                     })
                 }.frame(minWidth: 0,
                         maxWidth: .infinity,
@@ -242,7 +239,6 @@ struct MainView: View {
             }
             .onChange(of: viewModel.crownMode) { _, _ in
                 oldCrownValue = crownValue
-                lastSelectionMoveTime = .distantPast
             }
     }
 }
